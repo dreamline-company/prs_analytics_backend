@@ -19,6 +19,12 @@ class ListCompensationQuery(BaseModel):
     oil_field_id: int | None = Field(default=None, ge=1)
 
 
+class ListCompensationLossesQuery(ListCompensationQuery):
+    # Потери при падении дебита (скважина работает) — только по запросу:
+    # фронт до 28.11.2026 красит каждую потерю на карте как стоящую.
+    include_declines: bool = False
+
+
 class ListCompensationRecommendationsQuery(ListCompensationQuery):
     limit: int = Field(default=3, ge=1, le=100)
 

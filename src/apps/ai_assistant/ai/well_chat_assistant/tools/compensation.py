@@ -16,7 +16,7 @@ from langchain_core.tools import tool
 from sqlalchemy.ext.asyncio import AsyncSession
 
 from apps.ai_assistant.ai.well_chat_assistant.tools._common import get_well_id
-from apps.compensation.constants import STOP_IDLE
+from apps.compensation.constants import STOP_DECLINE, STOP_IDLE
 from apps.compensation.dto.internal.compensation import (
     CompensationDonorDTO,
     CompensationDonorsDTO,
@@ -97,8 +97,11 @@ async def field_donors(
 
 
 def donor_unavailable_reason(state: WellsState, well_id: int) -> str | None:
-    """Почему донор сейчас не годится — как в подборе: стоит или есть alarm."""
+    """Почему донор сейчас не годится — как в подборе: стоит, дебит упал или
+    есть alarm."""
     stop = state.stops.get(well_id)
+    if stop is not None and stop.kind == STOP_DECLINE:
+        return "дебит упал по замерам — скважина сама потеря"
     if stop is not None:
         return "стоит: " + (
             "простой или остановка привода" if stop.kind == STOP_IDLE else "идёт ремонт"
@@ -119,11 +122,12 @@ def _speed(item: CompensationDonorDTO) -> dict[str, Any]:
 
 @tool
 async def get_compensation_contour(config: RunnableConfig) -> dict[str, Any]:
-    """Контур компенсации со стороны стоящей скважины: стоит ли она (state:
-    stopped — стоит и потеря считается, no_plan — стоит, но потерю не оценить,
-    no_data — нет связи, работает ли скважина, неизвестно, working — не
-    стоит), почему стоит, потеря (т/сут: факт нефти за 10 суток
-    до остановки, нет факта — план Qн), сколько
+    """Контур компенсации со стороны скважины с потерей: стоит ли она (state:
+    stopped — стоит и потеря считается, decline — работает, но дебит упал по
+    замерам, no_plan — стоит, но потерю не оценить, no_data — нет связи,
+    работает ли скважина, неизвестно, working — потери нет), почему, потеря
+    (т/сут: факт нефти за 10 суток до остановки, нет факта — план Qн; при
+    падении — нефть по замерам до падения минус сейчас), сколько
     компенсировано разгоном доноров и какие доноры за ней закреплены: прирост,
     скорость привода было → станет, риск, расстояние, статус пары.
     Если скважина работает — она может быть донором: см. get_donor_role."""

@@ -1,4 +1,5 @@
-"""Стоящие скважины НГДУ: потеря, закреплённые доноры, непокрытый остаток."""
+"""Потери НГДУ: стоящие скважины (и, по запросу, работающие с падением
+дебита) — потеря, закреплённые доноры, непокрытый остаток."""
 
 from collections import defaultdict
 from datetime import datetime
@@ -6,12 +7,13 @@ from typing import TYPE_CHECKING
 
 from sqlalchemy.ext.asyncio import AsyncSession
 
+from apps.compensation.constants import STOP_DECLINE
 from apps.compensation.dto.internal.compensation import (
     CompensationLossDTO,
     CompensationLossesDTO,
     CompensationLossesSummaryDTO,
 )
-from apps.compensation.dto.queries.compensation import ListCompensationQuery
+from apps.compensation.dto.queries.compensation import ListCompensationLossesQuery
 from apps.compensation.services.allocation import covered
 from apps.compensation.services.state import utc_now
 from apps.compensation.services.view import (
@@ -33,7 +35,7 @@ class ListCompensationLossesUseCase:
 
     async def execute(
         self,
-        query: ListCompensationQuery,
+        query: ListCompensationLossesQuery,
         *,
         now: datetime | None = None,
     ) -> CompensationLossesDTO:
@@ -46,6 +48,8 @@ class ListCompensationLossesUseCase:
 
         items = []
         for well_id, stop in scope.state.stops.items():
+            if stop.kind == STOP_DECLINE and not query.include_declines:
+                continue
             well = scope.wells[well_id]
             pairs = sorted(pairs_by_loss.get(well_id, []), key=lambda p: -p.gain)
             plan = scope.state.losses.get(well_id)

@@ -46,6 +46,7 @@ from apps.ai_assistant.ai.well_chat_assistant.tools.telemetry import (
     unwrap_moment,
 )
 from apps.compensation.constants import (
+    CONTOUR_DECLINE,
     CONTOUR_NO_DATA,
     CONTOUR_NO_PLAN,
     CONTOUR_STOPPED,
@@ -339,6 +340,13 @@ def _render_contour(contour: CompensationContourDTO | None) -> list[str]:
         return [
             f"Контур компенсации: стоит, потеря {_num(contour.losses.value, ' т/сут')}"
             f", компенсировано {_num(contour.compensated.value, ' т/сут')} "
+            f"({contour.compensated.donors} доноров).",
+        ]
+    if contour.state == CONTOUR_DECLINE and contour.losses is not None:
+        return [
+            "Контур компенсации: работает, но дебит упал по замерам, потеря "
+            f"{_num(contour.losses.value, ' т/сут')}, компенсировано "
+            f"{_num(contour.compensated.value, ' т/сут')} "
             f"({contour.compensated.donors} доноров).",
         ]
     if contour.state == CONTOUR_NO_PLAN:

@@ -24,6 +24,12 @@
 всегда), если текущая стоит не меньше ``PREEMPT_AFTER_HOURS`` и покрытие не
 падает; жертвы — сначала самая мелкая потеря, у неё донор с большим приростом.
 Донор, взятый в прогоне, сразу числится за новой потерей.
+
+С 28.11.2026 потери при падении дебита (``LossInput.decline``, скважина
+работает) идут после всех стоящих: берут только свободных доноров и сами не
+перехватывают, а стоящая забирает донора из их пары «на согласовании» без
+условий на величину и покрытие — так же, как получила бы его при подборе с
+нуля, где стоящие обходятся первыми.
 """
 
 import math
@@ -85,6 +91,8 @@ class LossInput:
     point: Point | None
     # Стоит не меньше PREEMPT_AFTER_HOURS — может перехватывать доноров у меньших.
     can_preempt: bool = False
+    # Работает, но дебит упал: после стоящих, без перехвата, отдаёт доноров им.
+    decline: bool = False
 
 
 @dataclass(frozen=True, slots=True)
@@ -146,6 +154,7 @@ class _Allocator:
         preempt_ratio: float,
     ) -> None:
         self.values = {loss.well_id: loss.value for loss in losses}
+        self.declines = {loss.well_id for loss in losses if loss.decline}
         self.free = list(free_donors)
         self.excluded = excluded
         self.max_donors = max_donors
@@ -163,9 +172,13 @@ class _Allocator:
                 self.preemptable[item.donor.donor_id] = item
 
     def run(self, losses: Sequence[LossInput]) -> Allocation:
-        for loss in sorted(losses, key=lambda item: (-item.value, item.well_id)):
+        order = sorted(
+            losses,
+            key=lambda item: (item.decline, -item.value, item.well_id),
+        )
+        for loss in order:
             self._take_free(loss)
-            if loss.can_preempt:
+            if loss.can_preempt and not loss.decline:
                 self._take_held(loss)
         return Allocation(self.pairs)
 
@@ -219,18 +232,27 @@ class _Allocator:
         before = self.sums[owner_id]
         return min(before, value) - min(before - gain, value)
 
+    def _over_decline(self, owner_id: int) -> bool:
+        """Владелец пары — потеря при падении дебита: стоящая забирает без условий."""
+        return owner_id in self.declines
+
     def _take_held(self, loss: LossInput) -> None:
         candidates = [
             (item, distance_m(loss.point, item.donor.point))
             for item in self.preemptable.values()
             if item.loss_well_id != loss.well_id
             and self._fits(loss, item.donor)
-            and self.values.get(item.loss_well_id, 0.0) * self.preempt_ratio
-            <= loss.value + _EPS
+            and (
+                self._over_decline(item.loss_well_id)
+                or self.values.get(item.loss_well_id, 0.0) * self.preempt_ratio
+                <= loss.value + _EPS
+            )
         ]
-        # Жертвы — сначала самая мелкая потеря, у неё донор с большим приростом.
+        # Жертвы — сначала падения дебита, затем самая мелкая потеря; у неё —
+        # донор с большим приростом.
         candidates.sort(
             key=lambda pair: (
+                not self._over_decline(pair[0].loss_well_id),
                 self.values.get(pair[0].loss_well_id, 0.0),
                 -pair[0].donor.gain,
                 pair[0].donor.donor_id,
@@ -240,7 +262,12 @@ class _Allocator:
             if not self._open(loss):
                 return
             gain_here = min(item.donor.gain, self._remaining(loss))
-            if gain_here + _EPS < self._owner_loses(item.loss_well_id, item.donor.gain):
+            if not self._over_decline(
+                item.loss_well_id,
+            ) and gain_here + _EPS < self._owner_loses(
+                item.loss_well_id,
+                item.donor.gain,
+            ):
                 continue  # покрытие НГДУ упало бы
             del self.preemptable[item.donor.donor_id]
             self.sums[item.loss_well_id] -= item.donor.gain

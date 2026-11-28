@@ -33,9 +33,11 @@ class CompensationSpeedDTO(BaseModel):
 
 
 class CompensationStopReasonDTO(BaseModel):
-    kind: str  # idle — простой в ABAI, repair — незавершённый ремонт
-    text: str | None  # причина простоя или вид ремонта
-    since: datetime  # местное время
+    # idle — простой в ABAI, repair — незавершённый ремонт, decline — работает,
+    # но дебит упал (эпизод R10)
+    kind: str
+    text: str | None  # причина простоя, вид ремонта или «Снижение дебита по замерам»
+    since: datetime  # местное время; у decline — начало серии R10
 
 
 class CompensationPairDonorDTO(BaseModel):
@@ -50,10 +52,11 @@ class CompensationPairDonorDTO(BaseModel):
 
 
 class CompensationContourLossDTO(BaseModel):
-    # Факт нефти за 10 сут до остановки, нет факта — план; plan_date — дата расчёта.
+    # Стоит — факт нефти за 10 сут до остановки, нет факта — план; падение
+    # дебита — нефть по ЦИТС до серии R10 минус сейчас. plan_date — дата расчёта.
     value: float
     plan_date: date
-    source: str | None = None  # fact / plan
+    source: str | None = None  # fact / plan / cits
 
 
 class CompensationContourCompensatedDTO(BaseModel):
@@ -64,7 +67,7 @@ class CompensationContourCompensatedDTO(BaseModel):
 class CompensationContourDTO(BaseModel):
     as_of: datetime
     well: CompensationWellDTO
-    state: str  # stopped / no_plan / no_data / working
+    state: str  # stopped / decline / no_plan / no_data / working
     reason: CompensationStopReasonDTO | None
     losses: CompensationContourLossDTO | None
     compensated: CompensationContourCompensatedDTO
