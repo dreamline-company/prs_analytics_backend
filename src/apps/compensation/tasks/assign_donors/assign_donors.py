@@ -3,7 +3,10 @@
 1. Потери: скважины контура (у Кайнармунайгаза — только VMB) в состоянии
    «стоит» или «ремонт» по таблице состояний; величина — факт нефти по ABAI за
    10 суток до остановки, нет факта — план (``services.losses``). Потери
-   пишутся в ``compensation_loss`` — их читают эндпоинты.
+   пишутся в ``compensation_loss`` — их читают эндпоинты. С 28.11.2026 к ним
+   добавлены работающие скважины с открытым эпизодом R10 «снижение дебита по
+   замерам» (``services.decline``): величина по замерам ЦИТС, в подборе —
+   после стоящих.
 2. Открытые пары закрываются, если скважина с потерей запустилась, донор
    встал, в аварии или выпал из пула, а пары «на согласовании» сверх лимита
    доноров на потерю — тоже.
@@ -34,6 +37,7 @@ from apps.compensation.constants import (
     CLOSE_DONOR_PREEMPTED,
     PREEMPT_AFTER_HOURS,
     RECOMMENDATION_PENDING,
+    STOP_DECLINE,
 )
 from apps.compensation.dto.internal.repositories.compensation import (
     CreateCompensationLossDTO,
@@ -58,6 +62,7 @@ from apps.compensation.services.allocation import (
     pairs_to_close,
     target_speed,
 )
+from apps.compensation.services.decline import compute_decline_losses
 from apps.compensation.services.losses import (
     LossValue,
     compute_losses,
@@ -163,6 +168,37 @@ class DonorAssigner:
             logger.exception("ABAI unavailable for compensation losses")
             await self.abai.rollback()
 
+    async def _decline_losses(
+        self,
+        wells: list[Well],
+        local_now: datetime,
+    ) -> list[LossValue]:
+        """Потери при падении дебита. Сбой расчёта не должен ни останавливать
+        подбор под стоящие, ни закрывать пары падений: тогда берутся прошлые."""
+        try:
+            async with self.session.begin_nested():
+                return await compute_decline_losses(
+                    self.session,
+                    wells,
+                    now=local_now,
+                )
+        except Exception:
+            logger.exception("Decline losses failed, previous ones are kept")
+        rows = await self.loss_repository.list_by_well_ids([well.id for well in wells])
+        return [
+            LossValue(
+                well_id=row.well_id,
+                stop_kind=row.stop_kind,
+                stop_text=row.stop_text,
+                stop_since=row.stop_since,
+                loss=row.loss,
+                source=row.loss_source,
+                gzu_abai_id=row.gzu_abai_id,
+            )
+            for row in rows
+            if row.stop_kind == STOP_DECLINE
+        ]
+
     async def _plan(self, ngdu_id: int) -> NgduChanges:
         """Расчёт без записи."""
         local_now = to_local(self.now)
@@ -175,6 +211,14 @@ class DonorAssigner:
             list(wells.values()),
             now=local_now,
         )
+        # Скважина — одна потеря: стоящая важнее падения (прошлые падения при
+        # сбое расчёта могли и встать).
+        stopped = {value.well_id for value in loss_values}
+        loss_values += [
+            value
+            for value in await self._decline_losses(list(wells.values()), local_now)
+            if value.well_id not in stopped
+        ]
         state = WellsState()
         apply_losses(state, loss_values, on_date=local_now.date())
         state.alarms = await self.state_service.alarms(list(wells.values()))
@@ -259,7 +303,9 @@ class DonorAssigner:
                     gzu_group(state.gzu.get(well.id), f"loss:{well.id}"),
                     state.losses[well.id][0],
                     points[well.id],
-                    can_preempt=state.stops[well.id].since <= preempt_since,
+                    can_preempt=state.stops[well.id].kind != STOP_DECLINE
+                    and state.stops[well.id].since <= preempt_since,
+                    decline=state.stops[well.id].kind == STOP_DECLINE,
                 )
                 for well in loss_wells
             ],
@@ -365,9 +411,16 @@ def _print_changes(ngdu_name: str, changes: NgduChanges) -> None:
     before = Counter(pair.loss_well_id for pair in changes.open_pairs)
     after = before.copy()
     sources = Counter(changes.state.loss_sources.values())
+    declines = {
+        well_id
+        for well_id, stop in changes.state.stops.items()
+        if stop.kind == STOP_DECLINE
+    }
     print(  # noqa: T201
-        f"\n== {ngdu_name}: потерь {len(changes.state.stops)}, "
-        f"с оценкой {len(losses)} (факт {sources['fact']}, план {sources['plan']}), "
+        f"\n== {ngdu_name}: потерь {len(changes.state.stops)} "
+        f"(падение дебита {len(declines)}), "
+        f"с оценкой {len(losses)} (факт {sources['fact']}, план {sources['plan']}, "
+        f"ЦИТС {sources['cits']}), "
         f"в пуле доноров {sum(d.in_pool for d in donors.values())}",
     )
     if changes.pending_losses:
@@ -397,7 +450,8 @@ def _print_changes(ngdu_name: str, changes: NgduChanges) -> None:
     print("  потери (т/сут, источник): доноров было → станет")  # noqa: T201
     for well_id in sorted(losses, key=lambda w: -losses[w][0]):
         print(  # noqa: T201
-            f"    {name(well_id)} {losses[well_id][0]:.2f} "
+            f"    {name(well_id)}{' [падение]' if well_id in declines else ''} "
+            f"{losses[well_id][0]:.2f} "
             f"({changes.state.loss_sources.get(well_id, '—')}): "
             f"{before[well_id]} → {after[well_id]}",
         )

@@ -1,4 +1,8 @@
-"""Контур компенсации по одной скважине: её потеря и закреплённые доноры."""
+"""Контур компенсации по одной скважине: её потеря и закреплённые доноры.
+
+Потеря — у стоящей скважины (``stopped``) и с 28.11.2026 у работающей с
+падением дебита (``decline``, эпизод R10); остальные работающие — ``working``.
+"""
 
 from datetime import datetime
 
@@ -6,10 +10,12 @@ from sqlalchemy.ext.asyncio import AsyncSession
 from starlette import status
 
 from apps.compensation.constants import (
+    CONTOUR_DECLINE,
     CONTOUR_NO_DATA,
     CONTOUR_NO_PLAN,
     CONTOUR_STOPPED,
     CONTOUR_WORKING,
+    STOP_DECLINE,
 )
 from apps.compensation.dto.internal.compensation import (
     CompensationContourCompensatedDTO,
@@ -83,10 +89,16 @@ class GetCompensationContourUseCase:
             if current is None or current[0] in NO_DATA_STATES:
                 contour.state = CONTOUR_NO_DATA
             return contour
+        decline = stop.kind == STOP_DECLINE
         contour.reason = stop_reason(stop)
         plan = state.losses.get(well.id)
         if plan is None:
-            contour.state = CONTOUR_NO_PLAN
+            # Падение без оценки подбор не пишет; «стоит без плана» о
+            # работающей скважине было бы неправдой.
+            if decline:
+                contour.reason = None
+            else:
+                contour.state = CONTOUR_NO_PLAN
             return contour
 
         loss, plan_date = plan
@@ -107,7 +119,7 @@ class GetCompensationContourUseCase:
         }
         value = covered(loss, [pair.gain for pair in pairs])
 
-        contour.state = CONTOUR_STOPPED
+        contour.state = CONTOUR_DECLINE if decline else CONTOUR_STOPPED
         contour.losses = CompensationContourLossDTO(
             value=round_rate(loss),
             plan_date=plan_date,

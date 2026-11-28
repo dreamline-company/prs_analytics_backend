@@ -19,7 +19,7 @@ from apps.compensation.dto.queries.compensation import (
     DonorStatus,
     GetCompensationContourQuery,
     ListCompensationDonorsQuery,
-    ListCompensationQuery,
+    ListCompensationLossesQuery,
     ListCompensationRecommendationsQuery,
 )
 from apps.compensation.dto.responses.compensation import (
@@ -107,8 +107,20 @@ async def get_compensation_losses(
     session: Annotated[AsyncSession, Depends(get_app_session)],
     ngdu_id: NgduId,
     oil_field_id: OilFieldId = None,
+    include_declines: Annotated[  # noqa: FBT002 — query-параметр FastAPI
+        bool,
+        Query(
+            description=(
+                "Include working wells with a rate decline (reason.kind = decline)"
+            ),
+        ),
+    ] = False,
 ) -> CompensationLossesResponseDTO:
     losses = await ListCompensationLossesUseCase(session).execute(
-        ListCompensationQuery(ngdu_id=ngdu_id, oil_field_id=oil_field_id),
+        ListCompensationLossesQuery(
+            ngdu_id=ngdu_id,
+            oil_field_id=oil_field_id,
+            include_declines=include_declines,
+        ),
     )
     return CompensationLossesResponseDTO(data=losses)

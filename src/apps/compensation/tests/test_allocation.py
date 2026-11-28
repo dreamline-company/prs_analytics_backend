@@ -511,3 +511,81 @@ def test_ratio_boundary_survives_float_rounding() -> None:
     )
 
     assert result.preempted == [100]
+
+
+# --- Потери при падении дебита (28.11.2026) ---
+
+
+def _decline(well_id: int, value: float, *, group: str = "gzu:1") -> LossInput:
+    return LossInput(well_id, group, value, ORIGIN, can_preempt=True, decline=True)
+
+
+def test_decline_takes_free_donors_only_after_stopped_ones() -> None:
+    # Падение крупнее, но стоящая берёт свободного донора первой.
+    result = allocate(
+        [_decline(100, 9.0), _loss(200, 1.0)],
+        [_donor(1, 1.0, 1), _donor(2, 0.5, 2)],
+    )
+
+    assert [(pair.loss_well_id, pair.donor_id) for pair in result.pairs] == [
+        (200, 1),
+        (100, 2),
+    ]
+
+
+def test_decline_never_preempts_even_a_much_smaller_stop() -> None:
+    result = allocate(
+        [_decline(100, 9.0), _loss(200, 0.3)],
+        [],
+        held=[_held(200, _donor(1, 0.5, 1))],
+    )
+
+    assert result.pairs == []
+
+
+def test_stop_takes_donor_of_a_bigger_decline_even_if_coverage_drops() -> None:
+    # Стоящей не хватает 0,3, донор 1,0 у падения 5,0: перехват без условий на
+    # величину и покрытие — как подбор с нуля, где стоящие идут первыми.
+    result = allocate(
+        [_loss(100, 0.3, can_preempt=True), _decline(200, 5.0)],
+        [],
+        held=[_held(200, _donor(1, 1.0, 1))],
+    )
+
+    assert result.pairs == [NewPair(100, 1, 1000, preempted_pair_id=100)]
+
+
+def test_short_stop_does_not_take_donor_of_a_decline() -> None:
+    result = allocate(
+        [_loss(100, 3.0, can_preempt=False), _decline(200, 5.0)],
+        [],
+        held=[_held(200, _donor(1, 1.0, 1))],
+    )
+
+    assert result.pairs == []
+
+
+def test_stop_takes_from_a_decline_before_a_smaller_stop() -> None:
+    result = allocate(
+        [_loss(100, 9.0, can_preempt=True), _loss(200, 1.0), _decline(300, 4.0)],
+        [],
+        held=[
+            _held(200, _donor(1, 0.5, 1)),
+            _held(300, _donor(2, 0.5, 2)),
+        ],
+        max_donors=1,
+    )
+
+    assert [(pair.donor_id, pair.preempted_pair_id) for pair in result.pairs] == [
+        (2, 200),
+    ]
+
+
+def test_accepted_pair_of_a_decline_is_not_taken() -> None:
+    result = allocate(
+        [_loss(100, 3.0, can_preempt=True), _decline(200, 5.0)],
+        [],
+        held=[_held(200, _donor(1, 1.0, 1), pending=False)],
+    )
+
+    assert result.pairs == []
