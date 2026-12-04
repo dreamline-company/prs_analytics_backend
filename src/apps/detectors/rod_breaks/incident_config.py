@@ -12,7 +12,7 @@
 Порог 40 % (``config.MOM_DROP_RATIO``) по-прежнему открывает эпизод, но сам
 больше не эскалирует. Подтверждает обрыв только ПРС — это проверка
 (``verification``), не state machine. Разбор и цифры прода —
-``docs/r2_interpretation_plan.md``.
+``docs/plans/r2_interpretation_plan.md``.
 """
 
 from apps.detectors.models.incident import (

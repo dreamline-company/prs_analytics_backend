@@ -2,7 +2,7 @@
 
 Цепочка — эпизод ``detectors_incident``: источник ``SOURCE_INCIDENT`` и id
 эпизода, каждого вида события — одно на эпизод (``dedup_key``). Каталог и
-решения пользователя — ``docs/notifications_events.md``.
+решения пользователя — ``docs/methods/notifications_events.md``.
 
 Раннеры собирают переходы эпизодов за станцию / сутки (``IncidentTransition``
 из RETURNING upsert'а и закрытия) и прямо перед своим ``commit`` пишут их

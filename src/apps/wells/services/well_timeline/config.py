@@ -1,6 +1,6 @@
 """Пороги хронологии событий скважины.
 
-Подобраны сверкой на проде 28.10.2026 (docs/well_timeline_plan.md, «Шаг 0»).
+Подобраны сверкой на проде 28.10.2026 (docs/plans/well_timeline_plan.md, «Шаг 0»).
 """
 
 from datetime import timedelta
