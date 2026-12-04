@@ -1,7 +1,7 @@
 """Итоговое состояние скважины по входам — чистая функция, без базы.
 
 Приоритет, если сработало несколько условий (решения 28.10.2026, план —
-docs/well_state_plan.md): repair > inactive > stopped > alarm > no_link >
+docs/plans/well_state_plan.md): repair > inactive > stopped > alarm > no_link >
 warning > working.
 
 - repair — ремонт идёт (``Repair.is_open`` и после его начала в ABAI не было

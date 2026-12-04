@@ -1,6 +1,6 @@
 """Сверка госномеров Аргуса с путёвками УТО и сводками ПРС.
 
-Кейсы — из сверки 14.10.2026 (docs/argus_api.md).
+Кейсы — из сверки 14.10.2026 (docs/integrations/argus_api.md).
 """
 
 from apps.gps.services.plates import (

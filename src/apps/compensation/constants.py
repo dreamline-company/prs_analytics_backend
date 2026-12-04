@@ -50,7 +50,7 @@ PLAN_GRACE_DAYS = 31
 STOP_IDLE = "idle"  # простой в ABAI
 STOP_REPAIR = "repair"  # незавершённый ремонт
 # Скважина работает, но дебит упал: открыт эпизод R10 «снижение дебита по
-# замерам» (28.11.2026, docs/compensation_decline_losses_plan.md).
+# замерам» (28.11.2026, docs/plans/compensation_decline_losses_plan.md).
 STOP_DECLINE = "decline"
 
 # Единицы скорости привода по типу насоса (как на макете).

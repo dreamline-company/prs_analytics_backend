@@ -127,7 +127,7 @@ cd src && python -m pytest apps/detectors/rod_breaks/tests -q
 окончательна, кроме «ожидает»; отметка старой версии правила пересчитывается
 сама, пока эпизод моложе 45 сут. Пороги — `verification/config.py`, логика
 без I/O — `verification/rule.py`, описание простым языком —
-`docs/r2_verification.md`. Отметки отдаются в
+`docs/methods/r2_verification.md`. Отметки отдаются в
 `GET /detectors/v1/incidents` (фильтр `verdict`) и в выгрузке детекций.
 
 ```bash

@@ -21,7 +21,7 @@ def local(day: int, hour: int, minute: int, second: int = 0) -> datetime:
     return datetime(2026, 10, day, hour, minute, second)  # noqa: DTZ001
 
 
-# 14.10.2026 10:02:30 по Атырау (пример из docs/argus_api.md).
+# 14.10.2026 10:02:30 по Атырау (пример из docs/integrations/argus_api.md).
 TS = 1791954150
 NOW = local(14, 12, 0)
 

@@ -81,11 +81,11 @@ All repositories extend `AsyncAlchemyRepository[CreateDTO, UpdateDTO, ModelT]` f
 
 ### Database sessions
 
-`shared/database/sql/setup.py` exports `session_makers` dict. Keys: `"app"` (PostgreSQL, main DB), `"abai"` (MySQL), `"kainar"` / `"dmg"` (MSSQL via aioodbc/WinCC). Use `shared/dependencies/db.py` FastAPI dependency `get_app_session` for HTTP routes.
+`shared/database/sql/setup.py` exports `session_makers` dict. Keys: `"app"` (PostgreSQL, main DB), `"abai"` (PostgreSQL, ABAI `abai_integration`, schema `emg`), `"dmg_telemetry"` / `"kainar_telemetry"` / `"zhmg_telemetry"` / `"zhylmg_telemetry"` (MSSQL via aioodbc/WinCC), `"cm"` (CM: brigades, safety error screens), `"sdmo_<ngdu>"` (SDMO stations per NGDU, only for configured `SDMO_<NGDU>_ASYNC_DATABASE_URL`). Use `shared/dependencies/db.py` FastAPI dependency `get_app_session` for HTTP routes.
 
 ### External integrations
 
-- **ABAI** (MySQL) — source of truth for wells, repair work types, coordinates: `shared/integrations/abai/`
+- **ABAI** (PostgreSQL) — source of truth for wells, repair work types, coordinates: `shared/integrations/abai/`
 - **WinCC / Kainar / DMG** (MSSQL via ODBC) — telemetry data: `shared/integrations/wincc/`
 - **S3 / MinIO** — dynamograms, SPO files, reports: `shared/database/s3/`
 - **Argus** (HTTP SDK, GPS of EMG vehicles) — client `shared/integrations/argus/`, tracks loaded into `apps/gps/` (`gps_unit`, `gps_message`)
@@ -105,6 +105,10 @@ Tasks live in `{app}/tasks/{task_name}/` as standalone async classes with a `.ru
 ### AI assistant
 
 LangGraph/LangChain logic is isolated in `src/apps/ai_assistant/ai/`. The chat assistant uses a LangGraph agent (`agent.py`) with tools (`tools.py`). AI use cases must not be invoked from routers directly — route through `use_cases/`.
+
+## Documentation
+
+`docs/README.md` is the index; `docs/overview.md` is the platform overview (processes, data sources, apps, Celery schedule). Front-end API notes go to `docs/api/`, feature plans to `docs/plans/`, source research to `docs/integrations/` or `docs/research/`. Every doc starts with a `> **Статус на ДД.ММ.ГГГГ:** …` line under the title; update it and the index when the feature is merged. `docs/_local/` is git-ignored (customer deliverables, HTML reports, raw exports).
 
 ## Git
 
