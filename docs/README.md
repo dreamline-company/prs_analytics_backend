@@ -6,6 +6,7 @@
 2. [glossary.md](glossary.md) — термины предметной области и коды (ПРС, СПО, ГЗУ, статусы ABAI, НГДУ, регистры).
 3. [data_model.md](data_model.md) — основные таблицы и связи, два id скважины.
 4. [pitfalls.md](pitfalls.md) — что уже ломалось: время, пустые ответы ABAI, контекст LLM, Celery.
+   Выкат на прод — [deploy.md](deploy.md).
 5. README приложения, которое меняете:
    [скважины](../src/apps/wells/README.md), [ремонты](../src/apps/repairs/README.md),
    [телеметрия](../src/apps/telemetry/README.md), [детекторы](../src/apps/detectors/README.md)

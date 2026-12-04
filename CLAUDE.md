@@ -34,11 +34,13 @@ cd src && pytest
 ```
 Unit tests mock the databases. DB integration tests (`apps/repairs/tests/test_link_spo_db.py`) run only when `REPAIRS_TEST_DATABASE_URL` points to a disposable PostgreSQL.
 
-**Deploy via Docker:**
+**Deploy to production:** before any deploy, rollout, migration or container restart on the server, read `docs/deploy.md` and follow it step by step. Production is read-only for agents: `git pull`, migrations, restarts, dumps and data-writing scripts run only after the user's explicit "yes" in chat, one step at a time. Do not run `make up-*` to "deploy": it rebuilds images and is needed only when dependencies, the Dockerfile or compose files change.
+
+**Docker locally:**
 ```bash
 make up-redis      # start Redis
-make up-api        # start FastAPI + uvicorn
-make up-celery     # start Celery beat + Flower
+make up-api        # build and start FastAPI + uvicorn
+make up-celery     # build and start Celery worker, beat and Flower
 make logs-api TAIL=100 FOLLOW=1
 ```
 
