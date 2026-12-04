@@ -24,6 +24,9 @@ R10 — [cits_events](../src/apps/detectors/cits_events/README.md)),
 
 ## API для фронта — `api/`
 
+Все описания сверены с кодом `main` 62a5bff 04.12.2026. Общее для всех эндпоинтов — префиксы, конверт ответа и
+**фактический формат ошибок** — в [api/README.md](api/README.md).
+
 | Документ | О чём | PR |
 |---|---|---|
 | [well_state_api.md](api/well_state_api.md) | блок `state` — итоговое состояние скважины в матрице и карточке | #49, #51 |

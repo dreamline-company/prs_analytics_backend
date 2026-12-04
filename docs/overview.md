@@ -21,7 +21,8 @@
 Все контейнеры читают `src/.env` (переменные — `src/core/settings/base.py`). Прод — сервер 10.32.10.90.
 
 Префиксы: HTTP — `/prs-analytics/api`, WebSocket — `/prs-analytics/ws`, Swagger — `/prs-analytics/api/docs/`.
-Ответы HTTP — в конверте `{"data": ...}`.
+Ответы HTTP — в конверте `{"data": ...}`, ошибки — стандартный `{"detail": "..."}` FastAPI без машинного кода
+(`docs/api/README.md`).
 
 ## Источники данных
 
