@@ -1,12 +1,18 @@
 # Документация бэкенда
 
-Начать с [overview.md](overview.md): процессы, источники данных, приложения, расписание задач.
+## С чего начать
 
-Устройство отдельных механизмов описано в README приложений:
-[детекторы](../src/apps/detectors/README.md) (R2 — [rod_breaks](../src/apps/detectors/rod_breaks/README.md),
-R9 — [load_imbalance](../src/apps/detectors/load_imbalance/README.md),
-R10 — [cits_events](../src/apps/detectors/cits_events/README.md)),
-[контур компенсации](../src/apps/compensation/README.md), [МРП и ЧРФ](../src/apps/kpi/README.md).
+1. [overview.md](overview.md) — процессы, источники данных, приложения, расписание задач.
+2. [glossary.md](glossary.md) — термины предметной области и коды (ПРС, СПО, ГЗУ, статусы ABAI, НГДУ, регистры).
+3. [data_model.md](data_model.md) — основные таблицы и связи, два id скважины.
+4. [pitfalls.md](pitfalls.md) — что уже ломалось: время, пустые ответы ABAI, контекст LLM, Celery.
+5. README приложения, которое меняете:
+   [скважины](../src/apps/wells/README.md), [ремонты](../src/apps/repairs/README.md),
+   [телеметрия](../src/apps/telemetry/README.md), [детекторы](../src/apps/detectors/README.md)
+   (R2 — [rod_breaks](../src/apps/detectors/rod_breaks/README.md),
+   R9 — [load_imbalance](../src/apps/detectors/load_imbalance/README.md),
+   R10 — [cits_events](../src/apps/detectors/cits_events/README.md)),
+   [контур компенсации](../src/apps/compensation/README.md), [МРП и ЧРФ](../src/apps/kpi/README.md).
 
 В начале каждого документа стоит строка «Статус на …»: реализовано или нет и каким PR. Текст под ней написан на
 дату документа и задним числом не правится.

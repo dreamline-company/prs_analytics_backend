@@ -379,10 +379,18 @@ DTO не смешаны с ORM-моделями
 публичные API-контракты не сломаны случайно
 Useful commands
 
-
+```bash
+uv sync && . .venv/bin/activate            # окружение
+cd src && pytest                           # тесты (только из src/: .env читается из текущей папки)
+ruff check src/ && ruff format src/        # линт
+cd src && alembic upgrade head             # миграции
+cd src && uvicorn entrypoints.server:app --reload   # API локально
+```
 
 Если конкретные инструменты не настроены в проекте, не добавляй их автоматически без отдельного запроса.
 
+Документация
 
-# COMMANDS:
-   - `. .venv/bin/activate` - запуск питона
+Перед изменениями прочитай `docs/glossary.md` (термины и коды), `docs/pitfalls.md` (известные ловушки),
+`docs/data_model.md` (таблицы) и README приложения, которое меняешь. Оглавление — `docs/README.md`,
+подробные команды и архитектура — `CLAUDE.md`.
