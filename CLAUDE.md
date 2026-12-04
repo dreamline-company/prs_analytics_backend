@@ -28,6 +28,12 @@ ruff check src/
 ruff format src/
 ```
 
+**Tests (run from `src/`: settings read `.env` from the current directory, so collection fails from the repo root):**
+```bash
+cd src && pytest
+```
+Unit tests mock the databases. DB integration tests (`apps/repairs/tests/test_link_spo_db.py`) run only when `REPAIRS_TEST_DATABASE_URL` points to a disposable PostgreSQL.
+
 **Deploy via Docker:**
 ```bash
 make up-redis      # start Redis
@@ -86,7 +92,9 @@ All repositories extend `AsyncAlchemyRepository[CreateDTO, UpdateDTO, ModelT]` f
 ### External integrations
 
 - **ABAI** (PostgreSQL) — source of truth for wells, repair work types, coordinates: `shared/integrations/abai/`
-- **WinCC / Kainar / DMG** (MSSQL via ODBC) — telemetry data: `shared/integrations/wincc/`
+- **SDMO** (MySQL, one database per NGDU) — drive telemetry of control stations: `shared/integrations/sdmo/`, loaded into `apps/telemetry/`
+- **WinCC / ЦИТС** (MSSQL via ODBC, 4 NGDU) — well rate measurements: `shared/integrations/wincc/`
+- **KBRS / Toucan** (HTTP) — SPO measurements, polled by `apps/kbrs/`; **UTO** (HTTP) — transport waybills; **CM** (DB) — brigades and safety screens
 - **S3 / MinIO** — dynamograms, SPO files, reports: `shared/database/s3/`
 - **Argus** (HTTP SDK, GPS of EMG vehicles) — client `shared/integrations/argus/`, tracks loaded into `apps/gps/` (`gps_unit`, `gps_message`)
 
@@ -104,9 +112,15 @@ Tasks live in `{app}/tasks/{task_name}/` as standalone async classes with a `.ru
 
 ### AI assistant
 
-LangGraph/LangChain logic is isolated in `src/apps/ai_assistant/ai/`. The chat assistant uses a LangGraph agent (`agent.py`) with tools (`tools.py`). AI use cases must not be invoked from routers directly — route through `use_cases/`.
+LangGraph/LangChain logic is isolated in `src/apps/ai_assistant/ai/`: the well chat — `well_chat_assistant/` (agent, dossier in the system prompt, `tools/`), the PRS chat — `chat_assistant/` (`agent.py`, `tools.py`). AI use cases must not be invoked from routers directly — route through `use_cases/`. The production model has a ~16k-token context window: keep prompts compact (see `docs/pitfalls.md`).
 
 ## Documentation
+
+Before changing code, read:
+- `docs/glossary.md` — domain terms and codes (ПРС/КРС, СПО, ГЗУ, ЦИТС, СДМО, ЭВН/ШГН, ABAI statuses, NGDU ids, registers);
+- `docs/pitfalls.md` — known traps: local naive time, empty ABAI responses, the two well ids, LLM context limit, `run_async` in Celery tasks;
+- `docs/data_model.md` — main tables and how they link;
+- the README of the app you touch: `src/apps/{wells,repairs,telemetry,detectors,compensation,kpi}/README.md`.
 
 `docs/README.md` is the index; `docs/overview.md` is the platform overview (processes, data sources, apps, Celery schedule). Front-end API notes go to `docs/api/`, feature plans to `docs/plans/`, source research to `docs/integrations/` or `docs/research/`. Every doc starts with a `> **Статус на ДД.ММ.ГГГГ:** …` line under the title; update it and the index when the feature is merged. `docs/_local/` is git-ignored (customer deliverables, HTML reports, raw exports).
 

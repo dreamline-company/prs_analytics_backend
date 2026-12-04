@@ -30,7 +30,7 @@
 |---|---|---|---|
 | Своя БД (PostgreSQL) | всё, что считаем и храним | `session_makers["app"]` | `src/apps/*/models` |
 | ABAI (PostgreSQL `abai_integration`, схема `emg`) | скважины, оргструктура, статусы, ремонты и работы, ГЗУ, категории и горизонты, способ эксплуатации, ГДИС, добыча | `session_makers["abai"]` | `shared/integrations/abai/` |
-| СДМО — станции управления (по НГДУ) | телеметрия приводов: момент, скорость, ток, статус привода (регистр 1999) | `SDMO_<НГДУ>_ASYNC_DATABASE_URL` | `shared/integrations/sdmo/`, `apps/telemetry/` |
+| СДМО — станции управления (MySQL, своя база на НГДУ) | телеметрия приводов: момент, скорость, ток, статус привода (регистр 1999) | `SDMO_<НГДУ>_ASYNC_DATABASE_URL` | `shared/integrations/sdmo/`, `apps/telemetry/` |
 | WinCC / ЦИТС (MSSQL, 4 НГДУ) | замеры дебитов | `session_makers["*_telemetry"]` | `shared/integrations/wincc/` |
 | CM | бригады, экраны нарушений ТБ | `session_makers["cm"]` | `shared/integrations/cm/` |
 | КБРС (Toucan) | замеры СПО | HTTP, процесс `kbrs_poller` | `shared/integrations/kbrs/`, `apps/kbrs/` |
@@ -47,9 +47,9 @@
 
 | Приложение | Что делает | HTTP / WS | Подробно |
 |---|---|---|---|
-| `wells` | скважины: матрица, карточка, итоговое состояние, хронология, сводка, профиль добычи, динамограммы; зеркала ABAI (статусы, ГЗУ, категории, способ эксплуатации, ГДИС) | `/wells/v1/wells`, `/wells/v1/twin` | `docs/api/well_*_api.md` |
-| `repairs` | ремонты и синхронизация с ABAI, источники ремонта (документы, динамограммы, СПО, транспорт), аналитика и ИИ-вывод, сводки ПРС, МРП | `/repairs/v1/{repairs,analytics,summaries,mrp}` | — |
-| `telemetry` | загрузка СДМО, WinCC, техрежима; параметры СДМО и отрезки привода | `/telemetry/v1/{telemetry,sdmo-parameters,sdmo-drive-segments,tech-regime}` | `docs/api/sdmo_*.md` |
+| `wells` | скважины: матрица, карточка, итоговое состояние, хронология, сводка, профиль добычи, динамограммы; зеркала ABAI (статусы, ГЗУ, категории, способ эксплуатации, ГДИС) | `/wells/v1/wells` (роутер `/twin` есть в коде, но не подключён) | `src/apps/wells/README.md`, `docs/api/well_*_api.md` |
+| `repairs` | ремонты и синхронизация с ABAI, источники ремонта (документы, динамограммы, СПО, транспорт), аналитика и ИИ-вывод, сводки ПРС, МРП | `/repairs/v1/{repairs,analytics,summaries,mrp}` | `src/apps/repairs/README.md` |
+| `telemetry` | загрузка СДМО, WinCC, техрежима; параметры СДМО и отрезки привода | `/telemetry/v1/{telemetry,sdmo-parameters,sdmo-drive-segments,tech-regime}` | `src/apps/telemetry/README.md`, `docs/api/sdmo_*.md` |
 | `detectors` | правила R2, R9, R10, итог сигнала R2, ИИ-заключения, суточные ведомости, отчёт «Обрыв штанг» | `/detectors/v1/{incidents,findings,conclusions,reports}` | `src/apps/detectors/README.md` |
 | `compensation` | контур компенсации: потери, пул доноров, подбор доноров | `/compensation/v1/{losses,donors,contour}` | `src/apps/compensation/README.md` |
 | `kpi` | KPI бригад, сводка НГДУ, МРП и ЧРФ | `/kpi/v1/*`, WS `/kpi/v1/main-kpi` | `src/apps/kpi/README.md`, `docs/methods/crf_calculation.md` |
@@ -60,7 +60,7 @@
 | `gps` | загрузка треков «Аргуса» | — | `docs/integrations/argus_api.md` |
 | `kbrs` | опросчик замеров СПО | — | — |
 
-Слои внутри приложения и правила кода — `CLAUDE.md` и `AGENTS.md` в корне репозитория.
+Слои внутри приложения и правила кода — `CLAUDE.md` и `AGENTS.md` в корне репозитория. Термины — [glossary.md](glossary.md), таблицы — [data_model.md](data_model.md), известные ловушки — [pitfalls.md](pitfalls.md).
 
 ## Расписание Celery beat
 
