@@ -151,6 +151,7 @@ class GetBrigadesKPIUseCase:
             cm_brigade_ids,
             start_time=overall_start,
             end_time=overall_end,
+            processed_only=True,
         )
         if not screens:
             return False

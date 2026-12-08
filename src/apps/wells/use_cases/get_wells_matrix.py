@@ -7,8 +7,9 @@ Resolution chain:
      ``abai_well_id``.
   3. For wells currently on repair, build a legend: the active repair,
      the unique brigade linked to it (nullable), and — if a brigade is
-     found — the danger-zone violation screens accumulated during that
-     repair's interval.
+     found — the confirmed (``is_processed``) danger-zone violation screens
+     accumulated during that repair's interval. A brigade linked to several
+     active repairs gives each screen to one of them, not to all.
 """
 
 from __future__ import annotations
@@ -94,7 +95,7 @@ class GetWellsMatrixUseCase:
         brigade_by_repair_id = await self._load_brigade_by_repair_id(
             list(active_repair_by_abai_well.values()),
         )
-        dangers_by_brigade_id = await self._load_dangers_by_brigade_id(
+        dangers_by_repair_id = await self._load_dangers_by_repair_id(
             brigade_by_repair_id,
             active_repair_by_abai_well,
         )
@@ -112,7 +113,7 @@ class GetWellsMatrixUseCase:
                 well=w,
                 active_repair=active_repair_by_abai_well.get(w.abai_id),
                 brigade_by_repair_id=brigade_by_repair_id,
-                dangers_by_brigade_id=dangers_by_brigade_id,
+                dangers_by_repair_id=dangers_by_repair_id,
                 is_frequent_repair=w.abai_id in frequent_repair_abai_well_ids,
                 work_code=work_codes.get(w.id),
             )
@@ -145,7 +146,7 @@ class GetWellsMatrixUseCase:
         well: Well,
         active_repair: Repair | None,
         brigade_by_repair_id: dict[int, UniqueBrigade],
-        dangers_by_brigade_id: dict[int, list[BrigadeErrorScreen]],
+        dangers_by_repair_id: dict[int, list[BrigadeErrorScreen]],
         is_frequent_repair: bool,
         work_code: int | None,
     ) -> WellMatrixItemDTO:
@@ -165,9 +166,7 @@ class GetWellsMatrixUseCase:
         brigade_dto = (
             BrigadeShortDTO.model_validate(brigade) if brigade is not None else None
         )
-        screens = (
-            dangers_by_brigade_id.get(brigade.id, []) if brigade is not None else []
-        )
+        screens = dangers_by_repair_id.get(active_repair.id, [])
         dangers = [
             BrigadeDangerDTO(
                 type=DANGER_TYPE_VIOLATION,
@@ -212,17 +211,29 @@ class GetWellsMatrixUseCase:
                     result[link.repair_id] = brigade
         return result
 
-    async def _load_dangers_by_brigade_id(
+    async def _load_dangers_by_repair_id(
         self,
         brigade_by_repair_id: dict[int, UniqueBrigade],
         active_repair_by_abai_well: dict[int, Repair],
     ) -> dict[int, list[BrigadeErrorScreen]]:
+        """Подтверждённые нарушения ТБ по каждому активному ремонту.
+
+        Бригада в один момент ремонтирует одну скважину, а в сводках к одной
+        бригаде бывают привязаны несколько незакрытых ремонтов. Каждое нарушение
+        относится к одному ремонту — самому позднему из начатых к моменту
+        нарушения, а не дублируется на все скважины бригады.
+        """
         if not brigade_by_repair_id:
             return {}
-        repair_by_brigade_id = self._repair_by_brigade_id(
-            brigade_by_repair_id,
-            active_repair_by_abai_well,
-        )
+        repair_by_id = {r.id: r for r in active_repair_by_abai_well.values()}
+        repairs_by_brigade_id: dict[int, list[Repair]] = defaultdict(list)
+        for repair_id, brigade in brigade_by_repair_id.items():
+            repair = repair_by_id.get(repair_id)
+            if repair is not None:
+                repairs_by_brigade_id[brigade.id].append(repair)
+        if not repairs_by_brigade_id:
+            return {}
+
         cm_ids_by_brigade = await match_cm_brigades(
             brigade_by_repair_id.values(),
             unique_brigade_repo=self.unique_brigade_repository,
@@ -231,7 +242,9 @@ class GetWellsMatrixUseCase:
         if not cm_ids_by_brigade:
             return {}
 
-        overall_start = min(r.start_time for r in repair_by_brigade_id.values())
+        overall_start = min(
+            r.start_time for repairs in repairs_by_brigade_id.values() for r in repairs
+        )
         overall_end = datetime.now()  # noqa: DTZ005
         screens_by_cm_id = await self._load_screens_by_cm_id(
             cm_ids_by_brigade,
@@ -239,34 +252,30 @@ class GetWellsMatrixUseCase:
             overall_end=overall_end,
         )
 
-        result: dict[int, list[BrigadeErrorScreen]] = {}
-        for brigade_id, cm_ids in cm_ids_by_brigade.items():
-            repair = repair_by_brigade_id.get(brigade_id)
-            if repair is None:
-                continue
-            end = repair.end_time or overall_end
-            hits = [
+        result: dict[int, list[BrigadeErrorScreen]] = defaultdict(list)
+        for brigade_id, repairs in repairs_by_brigade_id.items():
+            screens = [
                 s
-                for cm_id in cm_ids
+                for cm_id in cm_ids_by_brigade.get(brigade_id, [])
                 for s in screens_by_cm_id.get(cm_id, [])
-                if repair.start_time <= s.timestamp <= end
             ]
-            if hits:
-                result[brigade_id] = hits
-        return result
+            for screen in screens:
+                repair = self._repair_of_screen(repairs, screen, overall_end)
+                if repair is not None:
+                    result[repair.id].append(screen)
+        return dict(result)
 
     @staticmethod
-    def _repair_by_brigade_id(
-        brigade_by_repair_id: dict[int, UniqueBrigade],
-        active_repair_by_abai_well: dict[int, Repair],
-    ) -> dict[int, Repair]:
-        repair_by_id = {r.id: r for r in active_repair_by_abai_well.values()}
-        result: dict[int, Repair] = {}
-        for repair_id, brigade in brigade_by_repair_id.items():
-            repair = repair_by_id.get(repair_id)
-            if repair is not None:
-                result[brigade.id] = repair
-        return result
+    def _repair_of_screen(
+        repairs: list[Repair],
+        screen: BrigadeErrorScreen,
+        now: datetime,
+    ) -> Repair | None:
+        """Самый поздний по началу ремонт бригады, в интервал которого попал экран."""
+        for repair in sorted(repairs, key=lambda r: r.start_time, reverse=True):
+            if repair.start_time <= screen.timestamp <= (repair.end_time or now):
+                return repair
+        return None
 
     async def _load_screens_by_cm_id(
         self,
@@ -281,6 +290,7 @@ class GetWellsMatrixUseCase:
                 all_cm_ids,
                 start_time=overall_start,
                 end_time=overall_end,
+                processed_only=True,
             )
         )
         result: dict[int, list[BrigadeErrorScreen]] = defaultdict(list)

@@ -138,6 +138,7 @@ class ListBrigadesInDangerZoneUseCase:
             all_cm_ids,
             start_time=overall_start,
             end_time=overall_end,
+            processed_only=True,
         )
         screens_by_cm_id: dict[int, list[BrigadeErrorScreen]] = defaultdict(list)
         for screen in screens:

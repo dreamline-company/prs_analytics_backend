@@ -138,6 +138,7 @@ class GetBrigadeRepairStateUseCase:
             cm_brigade_ids,
             start_time=repair.start_time,
             end_time=end,
+            processed_only=True,
         )
         if not screens:
             return 0, None
