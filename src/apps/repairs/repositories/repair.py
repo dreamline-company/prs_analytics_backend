@@ -249,6 +249,30 @@ class RepairRepository(
             ),
         )
 
+    async def list_finished_since(
+        self,
+        abai_well_ids: Sequence[int],
+        *,
+        since: datetime,
+    ) -> Sequence[Repair]:
+        """Завершённые ремонты скважин, закончившиеся не раньше ``since``.
+
+        Сначала самые поздние по окончанию: первый ремонт скважины — последний.
+        """
+        if not abai_well_ids:
+            return ()
+        return await self.get_list(
+            QuerySpec(
+                filters=(
+                    Repair.abai_well_id.in_(abai_well_ids),
+                    Repair.abai_deleted_at.is_(None),
+                    Repair.end_time.is_not(None),
+                    Repair.end_time >= since,
+                ),
+                order_by=(Repair.end_time.desc(),),
+            ),
+        )
+
     async def list_by_repair_type_id(self, repair_type_id: int) -> Sequence[Repair]:
         return await self.get_list(
             QuerySpec(

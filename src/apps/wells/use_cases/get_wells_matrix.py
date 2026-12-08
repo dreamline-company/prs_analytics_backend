@@ -15,20 +15,25 @@ Resolution chain:
 from __future__ import annotations
 
 from collections import defaultdict
-from datetime import datetime
+from datetime import datetime, timedelta
 from typing import TYPE_CHECKING
 
 from apps.kpi.use_cases.get_mrp_summary import default_end_month
 from apps.org.dto.internal.brigade import BrigadeDangerDTO, BrigadeShortDTO
 from apps.org.services.cm_brigades import match_cm_brigades
 from apps.repairs.dto.internal.repair import RepairDTO
+from apps.repairs.services.regime_miss import REGIME_MISS_DAYS, regime_miss_of
 from apps.repairs.services.mrp import (
     compute_kmg,
     month_start,
     next_month,
     window_months,
 )
-from apps.wells.dto.internal.well_matrix import WellLegendDTO, WellMatrixItemDTO
+from apps.wells.dto.internal.well_matrix import (
+    RegimeMissDTO,
+    WellLegendDTO,
+    WellMatrixItemDTO,
+)
 from apps.wells.services.well_status import WellStatusService
 from core.settings import get_settings
 
@@ -36,7 +41,9 @@ if TYPE_CHECKING:
     from apps.org.models.brigade import UniqueBrigade
     from apps.org.repositories.brigade import UniqueBrigadeRepository
     from apps.repairs.models.repair import Repair
+    from apps.repairs.repositories.analytics import RepairAnalyticsRepository
     from apps.repairs.repositories.brigade import RepairBrigadeRepository
+    from apps.repairs.repositories.kpi import RepairKPIRepository
     from apps.repairs.repositories.repair import RepairRepository
     from apps.repairs.services.mrp_inputs import MrpInputsService
     from apps.wells.dto.queries.well import GetWellsMatrixQuery
@@ -64,11 +71,15 @@ class GetWellsMatrixUseCase:
         cm_brigade_error_screen_repository: CMBrigadeErrorScreenRepository,
         spo_repository: SPORepository,
         mrp_inputs_service: MrpInputsService,
+        analytics_repository: RepairAnalyticsRepository | None = None,
+        kpi_repository: RepairKPIRepository | None = None,
     ) -> None:
         self.ngdu_wells_service = ngdu_wells_service
         self.well_status_service = WellStatusService(spo_repository)
         self.repair_repository = repair_repository
         self.mrp_inputs_service = mrp_inputs_service
+        self.analytics_repository = analytics_repository
+        self.kpi_repository = kpi_repository
         self.repair_brigade_repository = repair_brigade_repository
         self.unique_brigade_repository = unique_brigade_repository
         self.cm_brigade_repository = cm_brigade_repository
@@ -100,6 +111,9 @@ class GetWellsMatrixUseCase:
             active_repair_by_abai_well,
         )
         frequent_repair_abai_well_ids = await self._frequent_repair_abai_well_ids(wells)
+        regime_miss_by_abai_well = await self._regime_miss_by_abai_well(
+            [w for w in wells if w.abai_id not in active_repair_by_abai_well],
+        )
         work_codes = await self.well_status_service.work_codes(
             {
                 w.id: active_repair_by_abai_well[w.abai_id]
@@ -115,10 +129,63 @@ class GetWellsMatrixUseCase:
                 brigade_by_repair_id=brigade_by_repair_id,
                 dangers_by_repair_id=dangers_by_repair_id,
                 is_frequent_repair=w.abai_id in frequent_repair_abai_well_ids,
+                regime_miss=regime_miss_by_abai_well.get(w.abai_id),
                 work_code=work_codes.get(w.id),
             )
             for w in sorted(wells, key=lambda w: w.name)
         ]
+
+    async def _regime_miss_by_abai_well(
+        self,
+        wells: list[Well],
+    ) -> dict[int, RegimeMissDTO]:
+        """Скважины без идущего ремонта, не вышедшие на техрежим после последнего.
+
+        Берётся последний ремонт, закончившийся за ``REGIME_MISS_DAYS`` суток;
+        невыход — по уже посчитанному KPI ремонта (факт ниже плана режима).
+        Нет аналитики или KPI — отклонения нет.
+        """
+        if (
+            not wells
+            or self.analytics_repository is None
+            or self.kpi_repository is None
+        ):
+            return {}
+        now = datetime.now(get_settings().ZONE_INFO).replace(tzinfo=None)
+        finished = await self.repair_repository.list_finished_since(
+            [w.abai_id for w in wells],
+            since=now - timedelta(days=REGIME_MISS_DAYS),
+        )
+        last_by_well: dict[int, Repair] = {}
+        for repair in finished:
+            last_by_well.setdefault(repair.abai_well_id, repair)
+        if not last_by_well:
+            return {}
+
+        analytics = await self.analytics_repository.list_by_repair_ids(
+            [r.id for r in last_by_well.values()],
+        )
+        repair_id_by_analytics_id = {a.id: a.repair_id for a in analytics}
+        kpis = await self.kpi_repository.list_by_analytics_ids(
+            list(repair_id_by_analytics_id),
+        )
+        metrics_by_repair_id = {
+            repair_id_by_analytics_id[k.analytics_id]: k.metrics for k in kpis
+        }
+
+        result: dict[int, RegimeMissDTO] = {}
+        for abai_well_id, repair in last_by_well.items():
+            miss = regime_miss_of(metrics_by_repair_id.get(repair.id))
+            if miss is None or repair.end_time is None:
+                continue
+            result[abai_well_id] = RegimeMissDTO(
+                repair_id=repair.id,
+                ended_at=repair.end_time,
+                plan=miss.plan,
+                current=miss.current,
+                deviation_pct=miss.deviation_pct,
+            )
+        return result
 
     async def _frequent_repair_abai_well_ids(self, wells: list[Well]) -> set[int]:
         """Скважины ЧРФ — по тому же расчёту, что и сводка ЧРФ (kpi/mrp/summary).
@@ -148,6 +215,7 @@ class GetWellsMatrixUseCase:
         brigade_by_repair_id: dict[int, UniqueBrigade],
         dangers_by_repair_id: dict[int, list[BrigadeErrorScreen]],
         is_frequent_repair: bool,
+        regime_miss: RegimeMissDTO | None,
         work_code: int | None,
     ) -> WellMatrixItemDTO:
         status = WellStatusService.status(
@@ -161,6 +229,7 @@ class GetWellsMatrixUseCase:
                 is_on_repair=False,
                 is_frequent_repair=is_frequent_repair,
                 status=status,
+                regime_miss=regime_miss,
             )
         brigade = brigade_by_repair_id.get(active_repair.id)
         brigade_dto = (
