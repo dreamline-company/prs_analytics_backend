@@ -1,8 +1,10 @@
 from collections.abc import AsyncGenerator, Callable
-from typing import AsyncContextManager, cast
+from typing import Annotated, AsyncContextManager, cast
+from urllib.parse import urlsplit
 
 import aioboto3
 from botocore.client import Config
+from fastapi import Depends, Request
 from sqlalchemy.ext.asyncio import AsyncSession
 
 from core.settings import get_settings
@@ -68,3 +70,44 @@ def get_aioboto_presign_client_factory() -> (
     return get_aioboto_client_factory(
         endpoint_url=settings.S3_PUBLIC_URL,
     )
+
+
+def _hostname(url: str) -> str:
+    try:
+        return urlsplit(url).hostname or ""
+    except ValueError:  # битый заголовок — считаем, что адреса нет
+        return ""
+
+
+def is_internal_request(request: Request) -> bool:
+    """Запрос из сети промысла: фронт или API открыты по внутреннему адресу.
+
+    Сверяется только начало адреса (``S3_INTERNAL_HOST_PREFIX``): последнее
+    число у серверов меняется. ``Origin`` — адрес страницы фронта, ``Host`` —
+    адрес, по которому он ходит в API (nginx передаёт его без изменений).
+    """
+    prefix = settings.S3_INTERNAL_HOST_PREFIX
+    if not prefix:
+        return False
+    page = _hostname(request.headers.get("origin", ""))
+    api = _hostname(f"//{request.headers.get('host', '')}")
+    return page.startswith(prefix) or api.startswith(prefix)
+
+
+def get_request_presign_client_factory(
+    request: Request,
+) -> Callable[[], AsyncContextManager[AiobotoClient]]:
+    """Подпись ссылок на файлы для того, кто спрашивает.
+
+    Адрес входит в подпись, поэтому фронт не может подменить его сам: ссылку
+    под внутренний адрес обязан выдать бэкенд.
+    """
+    if settings.S3_INTERNAL_PUBLIC_URL and is_internal_request(request):
+        return get_aioboto_client_factory(endpoint_url=settings.S3_INTERNAL_PUBLIC_URL)
+    return get_aioboto_presign_client_factory()
+
+
+RequestPresignClientFactory = Annotated[
+    Callable[[], AsyncContextManager[AiobotoClient]],
+    Depends(get_request_presign_client_factory),
+]

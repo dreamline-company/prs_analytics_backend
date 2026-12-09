@@ -11,8 +11,8 @@ from apps.files.use_cases.get_file_by_id import GetFileByIdUseCase
 from core.settings import get_settings
 from shared.database.s3.storage import AiobotoFileStorage
 from shared.dependencies.db import (
+    RequestPresignClientFactory,
     get_aioboto_client_factory,
-    get_aioboto_presign_client_factory,
     get_app_session,
 )
 from shared.dto.api import AppResponse
@@ -24,6 +24,7 @@ settings = get_settings()
 @router.get("/{file_id}", response_model=AppResponse[FileDownloadDTO])
 async def get_file_by_id(
     session: Annotated[AsyncSession, Depends(get_app_session)],
+    presign_client_factory: RequestPresignClientFactory,
     file_id: Annotated[int, Path(ge=1, description="File ID")],
     expires_in: Annotated[
         int,
@@ -39,7 +40,7 @@ async def get_file_by_id(
     storage = AiobotoFileStorage(
         bucket_name=settings.S3_BUCKET_NAME,
         client_factory=get_aioboto_client_factory(),
-        presign_client_factory=get_aioboto_presign_client_factory(),
+        presign_client_factory=presign_client_factory,
     )
     file_service = FileService(session=session, storage=storage)
     use_case = GetFileByIdUseCase(file_service=file_service)

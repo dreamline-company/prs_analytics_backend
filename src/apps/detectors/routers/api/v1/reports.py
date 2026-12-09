@@ -14,8 +14,8 @@ from apps.detectors.use_cases.get_r2_loss_report import GetR2LossReportUseCase
 from core.settings import get_settings
 from shared.database.s3.storage import AiobotoFileStorage
 from shared.dependencies.db import (
+    RequestPresignClientFactory,
     get_aioboto_client_factory,
-    get_aioboto_presign_client_factory,
     get_app_session,
 )
 from shared.dto.api import AppResponse
@@ -38,6 +38,7 @@ settings = get_settings()
 )
 async def get_daily_sheet(  # noqa: PLR0913
     session: Annotated[AsyncSession, Depends(get_app_session)],
+    presign_client_factory: RequestPresignClientFactory,
     detector_code: Annotated[SheetDetectorCode, Query(description="R2 | R9")],
     ngdu_id: Annotated[
         int,
@@ -70,7 +71,7 @@ async def get_daily_sheet(  # noqa: PLR0913
     storage = AiobotoFileStorage(
         bucket_name=settings.S3_BUCKET_NAME,
         client_factory=get_aioboto_client_factory(),
-        presign_client_factory=get_aioboto_presign_client_factory(),
+        presign_client_factory=presign_client_factory,
     )
     sheet = await GetDailySheetUseCase(session, storage=storage).execute(
         GetDailySheetQuery(
@@ -101,6 +102,7 @@ async def get_daily_sheet(  # noqa: PLR0913
 )
 async def get_r2_loss_report(
     session: Annotated[AsyncSession, Depends(get_app_session)],
+    presign_client_factory: RequestPresignClientFactory,
     report_date: Annotated[
         date,
         Query(alias="date", description="Дата отчёта, YYYY-MM-DD"),
@@ -117,7 +119,7 @@ async def get_r2_loss_report(
     storage = AiobotoFileStorage(
         bucket_name=settings.S3_BUCKET_NAME,
         client_factory=get_aioboto_client_factory(),
-        presign_client_factory=get_aioboto_presign_client_factory(),
+        presign_client_factory=presign_client_factory,
     )
     report = await GetR2LossReportUseCase(session, storage=storage).execute(
         report_date,

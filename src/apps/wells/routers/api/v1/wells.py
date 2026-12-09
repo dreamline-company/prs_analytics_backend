@@ -101,8 +101,8 @@ from apps.wells.use_cases.search_wells_by_name import SearchWellsByNameUseCase
 from core.settings import get_settings
 from shared.database.s3.storage import AiobotoFileStorage
 from shared.dependencies.db import (
+    RequestPresignClientFactory,
     get_aioboto_client_factory,
-    get_aioboto_presign_client_factory,
     get_app_session,
     get_cm_session,
 )
@@ -361,6 +361,7 @@ async def get_well_timeline(
 )
 async def get_well_dynamograms(
     session: Annotated[AsyncSession, Depends(get_app_session)],
+    presign_client_factory: RequestPresignClientFactory,
     well_id: Annotated[int, Path(ge=1, description="Well ID (wells_well.id)")],
     expires_in: Annotated[
         int,
@@ -375,7 +376,7 @@ async def get_well_dynamograms(
     storage = AiobotoFileStorage(
         bucket_name=settings.S3_BUCKET_NAME,
         client_factory=get_aioboto_client_factory(),
-        presign_client_factory=get_aioboto_presign_client_factory(),
+        presign_client_factory=presign_client_factory,
     )
     use_case = ListDynamogramsByWellIdUseCase(
         well_repository=WellRepository(session=session),

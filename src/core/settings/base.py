@@ -207,6 +207,12 @@ class Settings(CoreSettings):
     # reads, but presigned URLs point here (typically a reverse-proxied MinIO
     # exposed to the browser). Leave empty to hand out the internal URL.
     S3_PUBLIC_URL: str | None = None
+    # The same MinIO for browsers inside the field network: ``S3_PUBLIC_URL`` is
+    # not reachable from there. Used when the front or the API was opened by an
+    # address starting with ``S3_INTERNAL_HOST_PREFIX``. Empty — every client
+    # gets ``S3_PUBLIC_URL``.
+    S3_INTERNAL_PUBLIC_URL: str | None = None
+    S3_INTERNAL_HOST_PREFIX: str = "10.32.10."
 
     # Единый бакет приложения: документы ремонтов, динамограммы, СПО, замеры
     # КБРС. Строки ``files_file`` хранят только ключ, поэтому бакет один на
