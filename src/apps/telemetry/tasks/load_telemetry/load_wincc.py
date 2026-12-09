@@ -5,6 +5,15 @@
 (ГЗУ выгружаются с опозданием), и строгий курсор их терял. Уже загруженные
 строки узнаются по паре (скважина, время замера) и пропускаются.
 
+Недельного запаса мало: окно считается от последнего замера всего НГДУ, а одно
+месторождение может молчать неделями, пока остальные передают. Когда ЦИТС
+дописывает его замеры, они уже старше окна (DMB молчало 03–26.09.2026, и
+замеры до ремонта DMB_0084 пропали). Ни id, ни времени вставки в таблицах ЦИТС
+нет, поэтому раз в ночь источник сверяется целиком за ``RECONCILE_WINDOW``.
+
+Загрузки одного НГДУ идут по очереди (``lock_wincc_load``): часовая, ночная и
+ручная, запущенные вместе, вставили бы одни и те же замеры дважды.
+
     python -m apps.telemetry.tasks.load_telemetry.load_wincc
     python -m apps.telemetry.tasks.load_telemetry.load_wincc \\
         --ngdu ZHMG --since 2023-11-01
@@ -99,6 +108,9 @@ class WinccLoadTelemetry:
     ITER_BATCH_SIZE = 50_000
     # Сколько последних суток источника перечитывать на каждом прогоне.
     OVERLAP = timedelta(days=7)
+    # За сколько суток источник сверяется раз в ночь. Самое долгое молчание
+    # месторождения с 08.2026 — SKS, 07.09–04.11 (58 суток).
+    RECONCILE_WINDOW = timedelta(days=90)
 
     def __init__(
         self,
@@ -252,7 +264,13 @@ class WinccLoadTelemetry:
         app_wells_ids: dict[str, int],
     ) -> None:
 
-        async with session_makers["app"]() as app_session:
+        # Замок держит отдельная сессия: загрузка коммитит по батчам, а
+        # транзакционный замок снимается с первым commit.
+        async with (
+            session_makers["app"]() as lock_session,
+            session_makers["app"]() as app_session,
+        ):
+            await TelemetryRepository(lock_session).lock_wincc_load(ngdu_id)
             telemetry_repo = TelemetryRepository(app_session)
             since = self.since
             if since is None:
@@ -431,6 +449,12 @@ async def main(
 def load_wincc_incremental() -> None:
     """Инкремент замеров дебитов из WinCC всех НГДУ (с перечиткой окна)."""
     run_async(main(notify=True))
+
+
+@celery_app.task(name="telemetry.wincc.reconcile")
+def reconcile_wincc() -> None:
+    """Сверить замеры WinCC всех НГДУ за ``RECONCILE_WINDOW`` и добрать недостающие."""
+    run_async(main(since=local_now() - WinccLoadTelemetry.RECONCILE_WINDOW))
 
 
 if __name__ == "__main__":

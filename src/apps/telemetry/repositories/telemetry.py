@@ -1,7 +1,7 @@
 from collections.abc import Sequence
 from datetime import datetime
 
-from sqlalchemy import BigInteger, cast, func, select, true
+from sqlalchemy import BigInteger, Integer, cast, func, select, true
 from sqlalchemy.dialects.postgresql import ARRAY
 from sqlalchemy.orm import aliased
 
@@ -11,6 +11,10 @@ from apps.telemetry.dto.internal.repositories.telemetry import (
 )
 from apps.telemetry.models.telemetry import Telemetry
 from shared.repository.sqlalchemy import AsyncAlchemyRepository, QuerySpec
+
+# Пространство advisory-замков загрузки замеров ЦИТС по НГДУ:
+# pg_advisory_xact_lock(int, int). 7301 — разбор динамограмм, 7302 — запись СПО.
+_WINCC_LOAD_LOCK_NAMESPACE = 7303
 
 
 class TelemetryRepository(
@@ -125,6 +129,23 @@ class TelemetryRepository(
             ),
         )
         return tms[0] if tms else None
+
+    async def lock_wincc_load(self, abai_ngdu_id: int) -> None:
+        """Транзакционный замок загрузки замеров НГДУ (до commit/rollback).
+
+        Уникального ключа у замеров нет, повторы загрузчик отсекает сам по
+        прочитанным ключам. Часовая загрузка, ночная сверка и ручная догрузка,
+        идущие одновременно, прочли бы ключи до чужой записи и вставили бы
+        одни и те же замеры дважды — второй ждёт первого.
+        """
+        await self.session.execute(
+            select(
+                func.pg_advisory_xact_lock(
+                    cast(_WINCC_LOAD_LOCK_NAMESPACE, Integer),
+                    cast(int(abai_ngdu_id), Integer),
+                ),
+            ),
+        )
 
     async def list_keys_since(
         self,

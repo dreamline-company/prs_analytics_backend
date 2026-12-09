@@ -59,6 +59,7 @@ DMG 9, ZHlMG 10, ZHMG 11, KMG 12.
 |---|---|---|
 | `telemetry.sdmo.incremental_load` | каждые 5 мин, отдельная запись beat на каждое НГДУ с настроенной базой | `tasks/load_sdmo/incremental_load.py` |
 | `telemetry.wincc.incremental_load` | ежечасно в :20 | `tasks/load_telemetry/load_wincc.py` |
+| `telemetry.wincc.reconcile` | 03:35 | там же |
 | `telemetry.tech_regime.incremental_load` | 05:45 | `tasks/load_tech_regime/load_regime.py` |
 | разовая заливка истории СДМО | вручную | `tasks/load_sdmo/bulk_load.py` |
 
@@ -92,6 +93,10 @@ DMG 9, ZHlMG 10, ZHMG 11, KMG 12.
 и не останавливает остальные.
 - Окно перечитки: от последнего нашего замера НГДУ минус 7 суток (`OVERLAP`). ЦИТС дописывает замеры задним
   числом.
+- Раз в ночь источник сверяется за 90 суток (`RECONCILE_WINDOW`): замеры месторождения, молчавшего дольше недели,
+  в окно перечитки не попадают. Ни id, ни времени вставки в таблицах ЦИТС нет.
+- Загрузки одного НГДУ (часовая, ночная, ручная) идут по очереди — advisory-замок `lock_wincc_load`: уникального
+  ключа у `telemetry_well` нет.
 - Уже загруженные пары `(well_id, date_time)` из этого окна пропускаются. Источник читается батчами по 50 тыс.
   по `Meas_date`, граница батча включается (`>=`).
 - Имя скважины собирается из `Oil_field` и `Well` (`wincc_well_name`, алиас `ZNT` → `ZHT`). Если скважины нет
