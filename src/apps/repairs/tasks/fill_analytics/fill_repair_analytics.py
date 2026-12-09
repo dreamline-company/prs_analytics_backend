@@ -89,7 +89,6 @@ from apps.repairs.tasks.fetch_sources.triggers import (
 )
 from apps.repairs.tasks.fill_analytics.ai.agent_factory import (
     build_kpi_por_agent,
-    build_kpi_spo_analysis_agent,
     build_overall_agent,
     build_spo_agent,
 )
@@ -106,9 +105,6 @@ from apps.repairs.tasks.fill_analytics.kpi.por_confirmation_processor import (
 )
 from apps.repairs.tasks.fill_analytics.kpi.repair_kpi_calculator import (
     RepairKPICalculator,
-)
-from apps.repairs.tasks.fill_analytics.kpi.spo_analysis_processor import (
-    SPOAnalysisProcessor,
 )
 from apps.telemetry.repositories.tech_regime import TechRegimeRepository
 from apps.telemetry.repositories.telemetry import TelemetryRepository
@@ -488,6 +484,7 @@ class FillRepairAnalytics:
             summary_repo=deps.summary_repo,
             doc_repo=deps.doc_repo,
             analytics_spo_repo=deps.analytics_spo_repo,
+            spo_repo=deps.spo_repo,
             spo_event_repo=deps.spo_event_repo,
             file_repo=deps.file_repo,
             storage=storage,
@@ -499,10 +496,6 @@ class FillRepairAnalytics:
             cm_brigade_error_screen_repo=cm_brigade_error_screen_repo,
             por_processor=PORConfirmationProcessor(
                 build_kpi_por_agent(),
-                model_name=settings.LLM_MODEL_NAME,
-            ),
-            spo_analysis_processor=SPOAnalysisProcessor(
-                build_kpi_spo_analysis_agent(),
                 model_name=settings.LLM_MODEL_NAME,
             ),
         )
