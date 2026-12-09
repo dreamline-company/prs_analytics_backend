@@ -49,6 +49,7 @@ from apps.detectors.labels import closed_label_ru, level_label_ru, lower_first
 from apps.detectors.load_imbalance import incident_config as r9_incident
 from apps.detectors.models.incident import (
     CLOSE_REASON_MANUAL,
+    CLOSE_REASON_NOT_APPLICABLE,
     CLOSE_REASON_RECOVERED,
     CLOSE_REASON_REPAIR,
     CLOSE_REASON_STALE,
@@ -474,6 +475,7 @@ _R9_CLOSE_TEXTS = {
     CLOSE_REASON_RECOVERED: "нагрузка в норме",
     CLOSE_REASON_STALE: "закрыт по давности",
     CLOSE_REASON_MANUAL: "закрыт вручную",
+    CLOSE_REASON_NOT_APPLICABLE: "станция скважины не ШГН",
 }
 _R9_CLOSE_BODIES = {
     CLOSE_REASON_RECOVERED: (
@@ -485,6 +487,10 @@ _R9_CLOSE_BODIES = {
         "перекос нагрузки закрыт по давности."
     ),
     CLOSE_REASON_MANUAL: "Перекос нагрузки закрыт вручную.",
+    CLOSE_REASON_NOT_APPLICABLE: (
+        "У скважины больше нет станции ШГН (станцию перевели в ЭВН или "
+        "привязали к другой скважине) — перекос нагрузки закрыт."
+    ),
 }
 
 

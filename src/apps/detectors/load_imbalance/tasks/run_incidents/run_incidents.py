@@ -7,6 +7,15 @@
 одной транзакции; повторная обработка того же окна идемпотентна (частичный
 уникальный индекс инцидентов + детерминированный opened_at).
 
+Эпизод не должен висеть вечно (09.12.2026: VMB_0629 — ЭВН — с августа
+показывала «перекос нагрузки на ходе ШГН»):
+
+- станция молчит (снята, ПРС, умер канал) — новых суток нет, но эпизод всё
+  равно закрывается по давности (``STALE_DAYS``);
+- у скважины не осталось целевой станции ШГН (станцию перевели в ЭВН или
+  привязали к другой скважине) — её эпизод закрывается полным прогоном с
+  причиной ``not_applicable``: пересчитать его уже некому.
+
 Уведомления (``r9.opened`` / ``r9.alarm`` / ``r9.closed``) пишутся в ту же
 транзакцию станции прямо перед её commit. Шлёт только celery-таска (beat,
 диспетчер); ручной запуск и первый прогон станции (курсора нет — разбор
@@ -38,6 +47,7 @@ from apps.detectors.load_imbalance.services.telemetry_source import (
     LoadImbalanceTelemetrySource,
 )
 from apps.detectors.models.incident import (
+    CLOSE_REASON_NOT_APPLICABLE,
     CLOSE_REASON_STALE,
     INCIDENT_LEVEL_ALARM,
     INCIDENT_LEVEL_WARNING,
@@ -164,6 +174,13 @@ class LoadImbalanceIncidentRunner:
             if counts[0] or counts[1]:
                 await self._notify_conclusion(station.well_id)
 
+        # Только полный прогон: при разборе отдельных станций список целевых
+        # скважин неполон.
+        if entity_ids is None:
+            normalized += await self._close_not_applicable(
+                {station.well_id for station in stations},
+            )
+
         if opened or escalated or normalized:
             logger.info(
                 "R9 incidents: opened=%s, escalated=%s, normalized=%s (stations=%s)",
@@ -172,6 +189,60 @@ class LoadImbalanceIncidentRunner:
                 normalized,
                 len(stations),
             )
+
+    async def _close_not_applicable(self, target_well_ids: set[int]) -> int:
+        """Закрыть эпизоды скважин, у которых не осталось целевой станции ШГН.
+
+        Раннер находит эпизод по скважине своей станции, поэтому эпизод
+        скважины без станции ШГН никто не пересчитает и не закроет по давности.
+        """
+        now = datetime.now(get_settings().ZONE_INFO).replace(tzinfo=None)
+        transitions: list[IncidentTransition] = []
+        notification_ids: list[int] = []
+        try:
+            orphans = sorted(
+                set(
+                    await self.incident_repo.list_active_well_ids(
+                        detector_code=DETECTOR_CODE,
+                        reason_code=incident_config.REASON_LOAD_IMBALANCE,
+                    ),
+                )
+                - target_well_ids,
+            )
+            if not orphans:
+                return 0
+            for well_id in orphans:
+                closed = await self.incident_repo.normalize(
+                    detector_code=DETECTOR_CODE,
+                    well_id=well_id,
+                    reason_code=incident_config.REASON_LOAD_IMBALANCE,
+                    normalized_at=now,
+                    close_reason=CLOSE_REASON_NOT_APPLICABLE,
+                )
+                if closed is not None:
+                    transitions.append(
+                        IncidentTransition(
+                            kind=TRANSITION_CLOSED,
+                            incident=closed,
+                            at=now,
+                            detected_at=now,
+                        ),
+                    )
+            if self.notify:
+                notification_ids = await emit_transitions(self.session, transitions)
+            await self.session.commit()
+        except Exception:
+            await self.session.rollback()
+            logger.exception("R9 closing episodes of wells without a SHGN station")
+            return 0
+        await publish_safely(notification_ids)
+        if transitions:
+            logger.info(
+                "R9: closed %s episodes of wells without a SHGN station: %s",
+                len(transitions),
+                orphans,
+            )
+        return len(transitions)
 
     async def _notify_conclusion(self, well_id: int) -> None:
         active = await self.incident_repo.get_active(
@@ -201,7 +272,11 @@ class LoadImbalanceIncidentRunner:
 
         data_front = await self.source.get_data_front(station.id)
         if data_front is None:
-            return (0, 0, 0)
+            return (
+                0,
+                0,
+                await self._close_silent(station, None, as_of, now, transitions),
+            )
 
         eval_from = (
             cursor_day + timedelta(days=1)
@@ -213,7 +288,12 @@ class LoadImbalanceIncidentRunner:
         # несколько часов работы.
         eval_until = min(as_of, data_front) - timedelta(days=1)
         if eval_until < eval_from:
-            return (0, 0, 0)
+            # Новых суток нет — станция молчит. Эпизод всё равно стареет.
+            return (
+                0,
+                0,
+                await self._close_silent(station, data_front, as_of, now, transitions),
+            )
 
         window_start = eval_from - timedelta(days=config.BASE_WINDOW_DAYS)
         days = await self.source.load_daily(
@@ -350,6 +430,39 @@ class LoadImbalanceIncidentRunner:
                 )
 
         return (opened, escalated, normalized, is_open)
+
+    async def _close_silent(
+        self,
+        station: SdmoStation,
+        data_front: date | None,
+        as_of: date,
+        now: datetime,
+        transitions: list[IncidentTransition] | None,
+    ) -> int:
+        """Закрыть по давности эпизод станции, по которой нечего оценивать.
+
+        Последние пригодные сутки не позже последних суток с данными и не
+        раньше последних суток с перекосом — берётся верхняя граница, чтобы не
+        закрыть раньше правила.
+        """
+        active = await self.incident_repo.get_active(
+            detector_code=DETECTOR_CODE,
+            well_id=station.well_id,
+            reason_code=incident_config.REASON_LOAD_IMBALANCE,
+        )
+        if active is None:
+            return 0
+        bounds = [active.last_seen_at.date()]
+        if data_front is not None:
+            bounds.append(data_front)
+        return await self._close_if_stale(
+            station=station,
+            days=[],
+            as_of=as_of,
+            fallback=max(bounds),
+            now=now,
+            transitions=transitions,
+        )
 
     async def _close_if_stale(  # noqa: PLR0913
         self,
