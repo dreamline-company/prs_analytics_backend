@@ -165,6 +165,22 @@ class DetectorIncidentRepository(
         row = (await self.session.execute(stmt)).one()
         return IncidentStateDTO.model_validate(row, from_attributes=True)
 
+    async def list_active_well_ids(
+        self,
+        *,
+        detector_code: str,
+        reason_code: str,
+    ) -> list[int]:
+        """Скважины с активным эпизодом сигнала правила."""
+        result = await self.session.execute(
+            select(DetectorIncident.well_id).where(
+                DetectorIncident.detector_code == detector_code,
+                DetectorIncident.reason_code == reason_code,
+                DetectorIncident.status == INCIDENT_STATUS_ACTIVE,
+            ),
+        )
+        return list(result.scalars().all())
+
     async def normalize(
         self,
         *,

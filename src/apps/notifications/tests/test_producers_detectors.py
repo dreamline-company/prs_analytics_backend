@@ -833,6 +833,10 @@ def test_station_runners_emit_before_commit(
         {10: SimpleNamespace(last_event_at=T0)} if has_cursor else {},
     )
     runner._run_station = _station_run()  # noqa: SLF001
+    # R9 после станций закрывает эпизоды скважин без станции ШГН — их нет.
+    runner.incident_repo = SimpleNamespace(
+        list_active_well_ids=AsyncMock(return_value=[5]),
+    )
 
     asyncio.run(runner.run())
 

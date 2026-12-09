@@ -33,9 +33,13 @@ INCIDENT_LEVEL_ALARM = "alarm"
 
 # Причины закрытия эпизода.
 CLOSE_REASON_RECOVERED = "recovered"  # метрика вернулась в норму (гистерезис)
-CLOSE_REASON_STALE = "stale"  # нет данных слишком долго (пока не автоматизировано)
+CLOSE_REASON_STALE = "stale"  # нет пригодных данных слишком долго
 CLOSE_REASON_MANUAL = "manual"  # закрыт руками
 CLOSE_REASON_REPAIR = "repair"  # начался ремонт (R2)
+# Правило к скважине больше не применимо: у неё не осталось станции, которую
+# правило проверяет (R9 — станции ШГН; станцию перевели в ЭВН или привязали к
+# другой скважине). Такой эпизод никто бы не пересчитал, и он висел бы вечно.
+CLOSE_REASON_NOT_APPLICABLE = "not_applicable"
 
 
 class Detector(AppBaseModel, IntPkMixin, TimedMixinModel):

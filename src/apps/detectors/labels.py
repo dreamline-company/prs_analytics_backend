@@ -8,6 +8,7 @@
 
 from apps.detectors.models.incident import (
     CLOSE_REASON_MANUAL,
+    CLOSE_REASON_NOT_APPLICABLE,
     CLOSE_REASON_RECOVERED,
     CLOSE_REASON_REPAIR,
     CLOSE_REASON_STALE,
@@ -30,6 +31,7 @@ DEFAULT_CLOSE_LABELS_RU = {
     CLOSE_REASON_REPAIR: "Начался ремонт",
     CLOSE_REASON_STALE: "Закрыт по давности",
     CLOSE_REASON_MANUAL: "Закрыт вручную",
+    CLOSE_REASON_NOT_APPLICABLE: "Правило неприменимо",
 }
 CLOSE_LABELS_RU_BY_DETECTOR: dict[str, dict[str, str]] = {
     "R2": {CLOSE_REASON_RECOVERED: "Момент восстановился"},
