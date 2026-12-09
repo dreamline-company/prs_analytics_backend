@@ -7,6 +7,7 @@ from types import SimpleNamespace
 import pytest
 
 from apps.repairs.dto.queries.mrp import GetWellMrpQuery
+from apps.repairs.services.mrp import RepairSpan, WellFundInput
 from apps.repairs.use_cases.get_well_mrp import GetWellMrpUseCase, WellNotFoundError
 
 NOW = datetime(2026, 10, 2, 12, 42)  # noqa: DTZ001
@@ -116,3 +117,69 @@ def test_unknown_well_is_404() -> None:
         )
 
     assert error.value.status_code == 404
+
+
+class FakeInputsService:
+    """Фонд из одной скважины: работала весь год, три ремонта, один из них ГТМ."""
+
+    def __init__(self) -> None:
+        self.calls: list[dict] = []
+
+    async def load_fund_inputs(
+        self,
+        wells: list[SimpleNamespace],
+        **kwargs: datetime,
+    ) -> list[WellFundInput]:
+        self.calls.append(kwargs)
+        assert [w.id for w in wells] == [1]
+        return [
+            WellFundInput(
+                well_id=1,
+                name="VMB_0418",
+                oil_field="VMB",
+                lift_type="ШГН",
+                work_intervals=[(_dt("2025-01-01T00:00"), _dt("2027-01-01T00:00"))],
+                repairs=[
+                    RepairSpan(1, _dt("2026-03-10T00:00"), _dt("2026-03-12T00:00")),
+                    RepairSpan(
+                        2,
+                        _dt("2026-06-01T00:00"),
+                        _dt("2026-06-02T00:00"),
+                        is_gtm=True,
+                    ),
+                    RepairSpan(3, _dt("2026-08-05T00:00"), _dt("2026-08-06T00:00")),
+                ],
+            ),
+        ]
+
+
+def test_kmg_is_work_time_divided_by_repairs_and_by_failures() -> None:
+    inputs = FakeInputsService()
+    use_case = GetWellMrpUseCase(
+        repair_repository=FakeRepairRepository(ROWS),  # type: ignore[arg-type]
+        well_repository=FakeWellRepository(),  # type: ignore[arg-type]
+        mrp_inputs_service=inputs,  # type: ignore[arg-type]
+    )
+
+    dto = asyncio.run(use_case.execute(GetWellMrpQuery(well_id=1), now=NOW))
+
+    kmg = dto.kmg
+    assert kmg is not None
+    # скользящий год: 12 месяцев, заканчивающихся прошлым (сентябрь 2026)
+    assert (kmg.window_start, kmg.window_end) == (
+        datetime(2025, 10, 1).date(),  # noqa: DTZ001
+        datetime(2026, 9, 30).date(),  # noqa: DTZ001
+    )
+    assert (kmg.repairs, kmg.gtm, kmg.failures) == (3, 1, 2)
+    # работал 365 сут минус 4 сут ремонтов
+    assert kmg.work_days == pytest.approx(361, abs=0.1)
+    assert kmg.mrp_with_gtm == pytest.approx(361 / 3, abs=0.1)
+    assert kmg.mrp_without_gtm == pytest.approx(361 / 2, abs=0.1)
+
+
+def test_kmg_is_absent_without_inputs_service() -> None:
+    dto = asyncio.run(
+        _use_case(ROWS).execute(GetWellMrpQuery(well_id=1), now=NOW),
+    )
+
+    assert dto.kmg is None
