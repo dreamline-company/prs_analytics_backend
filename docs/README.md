@@ -43,6 +43,7 @@
 | [ai_conclusion_api.md](api/ai_conclusion_api.md) | ИИ-заключения по эпизодам R2/R9, история, оценка технолога | #1, #32 |
 | [r2_interpretation_api.md](api/r2_interpretation_api.md) | R2: стадии сигнала и итог | #80 |
 | [daily_sheet_api.md](api/daily_sheet_api.md) | суточная ведомость R2/R9, рассылка | #2, #6, #7, #33, #34 |
+| [tech_signals_report_api.md](api/tech_signals_report_api.md) | отчёт «Сигналы для технолога» по НГДУ: R2 и R9 без ремонта | не слит |
 | [sdmo_drive_segments_api.md](api/sdmo_drive_segments_api.md) | отрезки работы привода для графика | #79 |
 | [sdmo_scaling.md](api/sdmo_scaling.md) | пересчёт регистров СДМО по `koef` | #3 |
 
@@ -81,6 +82,7 @@
 | [notifications_plan.md](plans/notifications_plan.md) — уведомления | реализовано, #82, #83, #85 |
 | [compensation_decline_losses_plan.md](plans/compensation_decline_losses_plan.md) — потери при падении дебита | бэкенд реализован, #88 |
 | [r2_drive_gate_plan.md](plans/r2_drive_gate_plan.md) — гейт R2 по статусу привода | **не реализовано** |
+| [tech_signals_report_plan.md](plans/tech_signals_report_plan.md) — отчёт «Сигналы для технолога» (R2, R9) | бэкенд в ветке, PR не слит |
 
 ## Разведки и аудиты — `research/`
 

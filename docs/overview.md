@@ -39,7 +39,7 @@
 | Сводки ПРС из почты | xlsx-сводки бригад | внешний парсер шлёт их в `POST /repairs/v1/summaries/parsed` | `apps/repairs/` |
 | S3 / MinIO | динамограммы, файлы СПО, документы ремонтов, отчёты | `S3_*` | `shared/database/s3/` |
 | LLM (OpenAI-совместимый API) | ИИ-заключения, чаты, разбор динамограмм | `LLM_*` | `apps/ai_assistant/` |
-| SMTP | рассылка ведомостей и отчёта «Обрыв штанг» | `SMTP_*` | `shared/integrations/mail/` |
+| SMTP | рассылка ведомостей и отчётов «Обрыв штанг», «Сигналы для технолога» | `SMTP_*` | `shared/integrations/mail/` |
 
 Подводные камни интеграций (пустой ответ источника, частичные данные) — `docs/research/integration_pitfalls_audit.md`.
 
@@ -50,7 +50,7 @@
 | `wells` | скважины: матрица, карточка, итоговое состояние, хронология, сводка, профиль добычи, динамограммы; зеркала ABAI (статусы, ГЗУ, категории, способ эксплуатации, ГДИС) | `/wells/v1/wells` (роутер `/twin` есть в коде, но не подключён) | `src/apps/wells/README.md`, `docs/api/well_*_api.md` |
 | `repairs` | ремонты и синхронизация с ABAI, источники ремонта (документы, динамограммы, СПО, транспорт), аналитика и ИИ-вывод, сводки ПРС, МРП | `/repairs/v1/{repairs,analytics,summaries,mrp}` | `src/apps/repairs/README.md` |
 | `telemetry` | загрузка СДМО, WinCC, техрежима; параметры СДМО и отрезки привода | `/telemetry/v1/{telemetry,sdmo-parameters,sdmo-drive-segments,tech-regime}` | `src/apps/telemetry/README.md`, `docs/api/sdmo_*.md` |
-| `detectors` | правила R2, R9, R10, итог сигнала R2, ИИ-заключения, суточные ведомости, отчёт «Обрыв штанг» | `/detectors/v1/{incidents,findings,conclusions,reports}` | `src/apps/detectors/README.md` |
+| `detectors` | правила R2, R9, R10, итог сигнала R2, ИИ-заключения, суточные ведомости, отчёты «Обрыв штанг» и «Сигналы для технолога» | `/detectors/v1/{incidents,findings,conclusions,reports}` | `src/apps/detectors/README.md` |
 | `compensation` | контур компенсации: потери, пул доноров, подбор доноров | `/compensation/v1/{losses,donors,contour}` | `src/apps/compensation/README.md` |
 | `kpi` | KPI бригад, сводка НГДУ, МРП и ЧРФ | `/kpi/v1/*`, WS `/kpi/v1/main-kpi` | `src/apps/kpi/README.md`, `docs/methods/crf_calculation.md` |
 | `org` | НГДУ, месторождения, бригады | `/org/v1/{ngdu,oil-fields,brigades}` | — |
@@ -99,6 +99,7 @@
 | 06:30 | `detectors.cits_events.run_incidents` | R10 за вчера |
 | 07:30 | `detectors.daily_sheet.build` | суточные ведомости R2/R9 |
 | 07:35 | `detectors.r2_loss_report.build` | отчёт «Обрыв штанг» |
+| 07:40 | `detectors.tech_signals_report.build` | отчёт «Сигналы для технолога» по НГДУ |
 | 07:50 | `detectors.daily_sheet.mail` | рассылка ведомостей |
 
 Не в расписании, запускаются вручную: загрузка скважин (`apps/wells/tasks/load_wells`), месторождения
