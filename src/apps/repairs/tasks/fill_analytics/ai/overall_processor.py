@@ -47,8 +47,36 @@ _OUTPUT_SCHEMA_HINT = {
 }
 
 
+# Поля разбора динамограммы, которые видит общий вердикт. Сырые оценки модели
+# (``*_estimate``) и параметры ГДИС в вердикт не идут: итоговые ``fill_pct`` и
+# ``pump_efficiency_pct`` уже выбраны из них, а лишние числа модель подхватывала
+# и называла в заключении цифры, которых нет на карточке динамограммы.
+_DYNAMOGRAM_PROMPT_KEYS = (
+    "state",
+    "condition",
+    "severity",
+    "score",
+    "verdict",
+    "fill_pct",
+    "pump_efficiency_pct",
+    "observations",
+    "issues",
+    "recommendations",
+)
+
+
+def dynamogram_for_prompt(result: dict | None) -> dict | None:
+    """Разбор динамограммы без сырых оценок и ГДИС — только то, что видит оператор."""
+    if not isinstance(result, dict):
+        return result
+    parsed = result.get("parsed")
+    source = parsed if isinstance(parsed, dict) else result
+    return {key: source[key] for key in _DYNAMOGRAM_PROMPT_KEYS if key in source}
+
+
 class OverallAIProcessor(BaseAIProcessor[OverallProcessingInput]):
-    prompt_version: str = "v2"
+    # v3: числа заполнения и КПД — только из fill_pct / pump_efficiency_pct.
+    prompt_version: str = "v3"
 
     def _build_state(self, item: OverallProcessingInput) -> dict[str, Any]:
         summary = {
@@ -66,8 +94,12 @@ class OverallAIProcessor(BaseAIProcessor[OverallProcessingInput]):
                 "dynamogram_before_applicable": item.dynamogram_before_applicable,
                 "dynamogram_after_applicable": item.dynamogram_after_applicable,
             },
-            "dynamogram_before_result": item.dynamogram_before_result,
-            "dynamogram_after_result": item.dynamogram_after_result,
+            "dynamogram_before_result": dynamogram_for_prompt(
+                item.dynamogram_before_result,
+            ),
+            "dynamogram_after_result": dynamogram_for_prompt(
+                item.dynamogram_after_result,
+            ),
             "spo_results": item.spo_results,
             "brigade_violations": {
                 "count": len(item.violations),
@@ -102,6 +134,11 @@ class OverallAIProcessor(BaseAIProcessor[OverallProcessingInput]):
             "ремонта не снималась: НЕ указывай её отсутствие в risks_and_issues "
             "и attention_points и не рекомендуй её предоставлять. То же для "
             "`well.dynamogram_after_applicable` и динамограммы после ремонта.\n"
+            "- Числа заполнения и КПД насоса бери ТОЛЬКО из `fill_pct` и "
+            "`pump_efficiency_pct` в `dynamogram_before_result` / "
+            "`dynamogram_after_result`, дословно. Других чисел заполнения и КПД "
+            "не называй и не выдумывай; нет значения — не пиши число. Показатель "
+            "называй «КПД», не сокращай иначе.\n"
             "- Пиши по-русски, коротко и по делу. Без вводных фраз.\n\n"
             "Схема ответа (пример):\n"
             f"{json.dumps(_OUTPUT_SCHEMA_HINT, ensure_ascii=False)}\n\n"
