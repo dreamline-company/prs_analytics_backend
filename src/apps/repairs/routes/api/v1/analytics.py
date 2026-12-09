@@ -40,8 +40,8 @@ from apps.wells.repositories.spo import SPORepository
 from core.settings import get_settings
 from shared.database.s3.storage import AiobotoFileStorage
 from shared.dependencies.db import (
+    RequestPresignClientFactory,
     get_aioboto_client_factory,
-    get_aioboto_presign_client_factory,
     get_app_session,
     get_cm_session,
 )
@@ -61,6 +61,7 @@ settings = get_settings()
 )
 async def get_repair_analytics_view(
     app_session: Annotated[AsyncSession, Depends(get_app_session)],
+    presign_client_factory: RequestPresignClientFactory,
     cm_session: Annotated[AsyncSession, Depends(get_cm_session)],
     repair_id: Annotated[int, Path(ge=1, description="Repair ID")],
 ) -> RepairAnalyticsViewResponseDTO:
@@ -85,7 +86,7 @@ async def get_repair_analytics_view(
         storage=AiobotoFileStorage(
             bucket_name=settings.S3_BUCKET_NAME,
             client_factory=get_aioboto_client_factory(),
-            presign_client_factory=get_aioboto_presign_client_factory(),
+            presign_client_factory=presign_client_factory,
         ),
         cm_brigade_repository=CMBrigadeRepository(session=cm_session),
         cm_brigade_error_screen_repository=CMBrigadeErrorScreenRepository(
