@@ -152,6 +152,32 @@ class R2LossReportBuilder:
 
     async def build(self, report_date: date) -> R2LossReportDTO:
         """Собрать, сохранить файл и строку; вернуть содержимое без ссылки."""
+        facts = await self.collect(report_date)
+        rows = sort_rows([build_row(item, report_date=report_date) for item in facts])
+        report = R2LossReportDTO(
+            report_date=report_date,
+            built_at=self.now,
+            config_version=config.CONFIG_VERSION,
+            wells_count=len(rows),
+            total_oil_loss=total_oil_loss(rows),
+            rows=rows,
+            file_name=file_name(report_date),
+        )
+        await self._store(report)
+        logger.info(
+            "R2 loss report %s: wells=%s total=%s t/day file_id=%s",
+            report_date,
+            report.wells_count,
+            report.total_oil_loss,
+            report.file_id,
+        )
+        return report
+
+    async def collect(self, report_date: date) -> list[WellFacts]:
+        """Скважины отчёта на конец дня с фактами по ним — без файла и записи.
+
+        Тот же отбор берёт отчёт «Сигналы для технолога» (файл КМГ).
+        """
         if report_date > self.now.date():
             raise R2LossReportDateInFutureError(
                 details={"date": report_date.isoformat()},
@@ -200,26 +226,13 @@ class R2LossReportBuilder:
                     verification.verdict,
                     verification.reason,
                 )
-        rows = sort_rows([build_row(item, report_date=report_date) for item in facts])
-        report = R2LossReportDTO(
-            report_date=report_date,
-            built_at=self.now,
-            config_version=config.CONFIG_VERSION,
-            wells_count=len(rows),
-            total_oil_loss=total_oil_loss(rows),
-            rows=rows,
-            file_name=file_name(report_date),
-        )
-        await self._store(report)
         logger.info(
-            "R2 loss report %s: candidates=%s wells=%s total=%s t/day file_id=%s",
+            "R2 loss facts %s: candidates=%s not producing=%s",
             report_date,
             len(episodes),
-            report.wells_count,
-            report.total_oil_loss,
-            report.file_id,
+            len(facts),
         )
-        return report
+        return facts
 
     # --- отбор -------------------------------------------------------------------
 

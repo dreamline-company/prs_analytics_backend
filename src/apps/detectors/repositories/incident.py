@@ -421,6 +421,26 @@ class DetectorIncidentRepository(
             ),
         )
 
+    async def list_well_ids_seen_since(
+        self,
+        *,
+        detector_code: str,
+        seen_since: datetime,
+        opened_before: datetime,
+    ) -> list[int]:
+        """Скважины, у которых эпизод правила открыт до ``opened_before`` и был
+        активен не раньше ``seen_since`` (по ``last_seen_at``)."""
+        result = await self.session.execute(
+            select(DetectorIncident.well_id)
+            .where(
+                DetectorIncident.detector_code == detector_code,
+                DetectorIncident.opened_at < opened_before,
+                DetectorIncident.last_seen_at >= seen_since,
+            )
+            .distinct(),
+        )
+        return list(result.scalars().all())
+
     async def list_opened_between(
         self,
         *,

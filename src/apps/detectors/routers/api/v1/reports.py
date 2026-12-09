@@ -6,11 +6,18 @@ from sqlalchemy.ext.asyncio import AsyncSession
 
 from apps.detectors.dto.internal.daily_sheet import DailySheetDTO
 from apps.detectors.dto.internal.r2_loss_report import R2LossReportDTO
+from apps.detectors.dto.internal.tech_signals_report import TechSignalsReportDTO
 from apps.detectors.dto.queries.daily_sheet import GetDailySheetQuery, SheetDetectorCode
 from apps.detectors.dto.responses.daily_sheet import DailySheetResponseDTO
 from apps.detectors.dto.responses.r2_loss_report import R2LossReportResponseDTO
+from apps.detectors.dto.responses.tech_signals_report import (
+    TechSignalsReportResponseDTO,
+)
 from apps.detectors.use_cases.get_daily_sheet import GetDailySheetUseCase
 from apps.detectors.use_cases.get_r2_loss_report import GetR2LossReportUseCase
+from apps.detectors.use_cases.get_tech_signals_report import (
+    GetTechSignalsReportUseCase,
+)
 from core.settings import get_settings
 from shared.database.s3.storage import AiobotoFileStorage
 from shared.dependencies.db import (
@@ -125,3 +132,50 @@ async def get_r2_loss_report(
         expires_in=expires_in,
     )
     return R2LossReportResponseDTO(data=report)
+
+
+@router.get(
+    "/tech-signals",
+    response_model=AppResponse[list[TechSignalsReportDTO]],
+    summary="Сигналы для технолога: скважины с сигналом R2/R9 без ремонта по НГДУ",
+    description=(
+        "Отчёт на дату — свой xlsx на каждый подключённый НГДУ, сохранённый "
+        "артефакт: первый запрос собирает отчёты всех НГДУ и кладёт файлы в S3, "
+        "повторные отдают готовое (собранный до 07:00 следующего дня при "
+        "следующем запросе пересобирается). ЭВН (R2) — скважины отчёта «Обрыв "
+        "штанг»: сигнал без ремонта, на конец дня не добывают. ШГН (R9) — "
+        "последнее событие скважины, подтверждённое или ожидающее проверки, без "
+        "ремонта. 409 — за дату нет телеметрии ни одной станции R2."
+    ),
+)
+async def get_tech_signals_report(
+    session: Annotated[AsyncSession, Depends(get_app_session)],
+    report_date: Annotated[
+        date,
+        Query(alias="date", description="Дата отчёта, YYYY-MM-DD"),
+    ],
+    ngdu_id: Annotated[
+        int | None,
+        Query(ge=1, description="НГДУ — org.id из /org/v1/ngdu; без него — все"),
+    ] = None,
+    rebuild: Annotated[  # noqa: FBT002 — query-параметр FastAPI
+        bool,
+        Query(description="Пересобрать, даже если отчёт за дату уже есть"),
+    ] = False,
+    expires_in: Annotated[
+        int,
+        Query(ge=60, le=7 * 24 * 3600, description="Срок ссылки на файл, сек"),
+    ] = 3600,
+) -> TechSignalsReportResponseDTO:
+    storage = AiobotoFileStorage(
+        bucket_name=settings.S3_BUCKET_NAME,
+        client_factory=get_aioboto_client_factory(),
+        presign_client_factory=get_aioboto_presign_client_factory(),
+    )
+    reports = await GetTechSignalsReportUseCase(session, storage=storage).execute(
+        report_date,
+        ngdu_id=ngdu_id,
+        rebuild=rebuild,
+        expires_in=expires_in,
+    )
+    return TechSignalsReportResponseDTO(data=reports)

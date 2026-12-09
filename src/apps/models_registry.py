@@ -20,6 +20,7 @@ from apps.detectors.models.incident import (
     DetectorIncident,
 )
 from apps.detectors.models.r2_loss_report import DetectorR2LossReport
+from apps.detectors.models.tech_signals_report import DetectorTechSignalsReport
 from apps.detectors.models.verification import (
     DetectorVerification,
     DetectorVerificationHistory,
@@ -89,6 +90,7 @@ __all__ = (
     "DetectorFinding",
     "DetectorIncident",
     "DetectorR2LossReport",
+    "DetectorTechSignalsReport",
     "DetectorVerification",
     "DetectorVerificationHistory",
     "Dynamogram",

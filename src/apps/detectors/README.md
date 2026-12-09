@@ -72,6 +72,9 @@
 | Суточная ведомость по НГДУ (docx) | R2, R9 (ведомость R10 подготовлена, выключена решением владельца) | сборка 07:30 | `services/daily_sheet/`, `GET /detectors/v1/reports/daily-sheet` |
 | Рассылка ведомостей на почту | R2, R9 | 07:50 | `tasks/mail_daily_sheets/` |
 | Проверка эпизодов независимыми данными | только R2 | ежечасно в :30 | `rod_breaks/verification/` |
+| Отчёт «Обрыв штанг» (xlsx, все НГДУ) | R2 | 07:35 | `services/r2_loss_report/`, `GET /detectors/v1/reports/r2-losses` |
+| Отчёт «Сигналы для технолога» (xlsx на НГДУ) | R2, R9 | 07:40 | `services/tech_signals_report/`, `GET /detectors/v1/reports/tech-signals` |
+| Проверка событий R9 (15 шагов: ремонты, остановки, динамограммы, ГЗУ) | R9 | при сборке отчёта для технолога | `load_imbalance/verification/` |
 
 ## Как устроен запуск
 

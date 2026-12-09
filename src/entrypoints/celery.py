@@ -51,6 +51,11 @@ from apps.detectors.tasks.r2_loss_report.r2_loss_report import (  # noqa: F401
     build_r2_loss_report,
 )
 
+# Импорт регистрирует утренний отчёт «Сигналы для технолога» (R2, R9) и рассылку.
+from apps.detectors.tasks.tech_signals_report.tech_signals_report import (  # noqa: F401
+    build_tech_signals_report,
+)
+
 # Импорт регистрирует справочник машин и загрузку GPS-треков из «Аргуса».
 from apps.gps.tasks.load_tracks.load_tracks import (  # noqa: F401
     NIGHTLY_REREAD_HOURS,
@@ -234,6 +239,13 @@ celery_app.conf.beat_schedule = {
     "detectors-r2-loss-report": {
         "task": "detectors.r2_loss_report.build",
         "schedule": crontab(hour=7, minute=35),
+    },
+    # «Сигналы для технолога» за вчера: файл на НГДУ — ЭВН (отбор «Обрыв
+    # штанг») и ШГН (события R9, подтверждённые или ожидающие проверки); письмо
+    # на НГДУ: общий список ведомостей и список НГДУ, повторно не уходит.
+    "detectors-tech-signals-report": {
+        "task": "detectors.tech_signals_report.build",
+        "schedule": crontab(hour=7, minute=40),
     },
     # Ежедневная догрузка привязок скважин к оргструктуре из ABAI (новые id +
     # правки dend/org). После org.sync, чтобы матрица по НГДУ опиралась на
