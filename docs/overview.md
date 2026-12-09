@@ -85,6 +85,7 @@
 | :40 | `detectors.cits_events.run_incidents` | R10 за сегодняшние неполные сутки |
 | каждые 2 ч, :50 | `repairs.fetch.transport` | путевые листы УТО |
 | каждые 6 ч, :40 | `repairs.fetch.spo_toucan` | СПО напрямую из Toucan — запасной путь для ремонтов без замеров |
+| 03:35 | `telemetry.wincc.reconcile` | сверка замеров WinCC за 90 суток, добирает дописанные задним числом |
 | 04:10 | `detectors.load_imbalance.run_incidents` | R9 за вчера |
 | 04:40 | `org.sync` | оргструктура ABAI |
 | 04:50 | `gps.units.sync` | справочник машин «Аргуса» |

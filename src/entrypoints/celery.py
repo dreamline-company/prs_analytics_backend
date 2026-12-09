@@ -100,6 +100,7 @@ from apps.telemetry.tasks.load_tech_regime.load_regime import (  # noqa: F401
 )
 from apps.telemetry.tasks.load_telemetry.load_wincc import (  # noqa: F401
     load_wincc_incremental,
+    reconcile_wincc,
 )
 
 # Импорт регистрирует ИИ-разбор динамограмм всего фонда.
@@ -173,6 +174,13 @@ celery_app.conf.beat_schedule = {
     "telemetry-wincc-incremental": {
         "task": "telemetry.wincc.incremental_load",
         "schedule": crontab(minute=20),
+    },
+    # Сверка замеров WinCC за 90 суток: часовая загрузка перечитывает только
+    # неделю, а замеры месторождения, молчавшего дольше, ЦИТС дописывает
+    # задним числом. До утренних расчётов (R10, пул доноров).
+    "telemetry-wincc-reconcile": {
+        "task": "telemetry.wincc.reconcile",
+        "schedule": crontab(hour=3, minute=35),
     },
     # Техрежимы (план Qн/Qж) из ABAI — раз в сутки после синхронизации
     # оргструктуры и ремонтов. Режимы месячные; сводка допускает лаг до 31 дня.
