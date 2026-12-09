@@ -8,8 +8,8 @@ from apps.repairs.dto.queries.mrp import GetWellMrpQuery
 from apps.repairs.dto.responses.mrp import WellMrpResponseDTO
 from apps.repairs.repositories.repair import RepairRepository
 from apps.repairs.services.mrp_inputs import MrpInputsService
-from apps.telemetry.repositories.tech_regime import TechRegimeRepository
 from apps.repairs.use_cases.get_well_mrp import GetWellMrpUseCase
+from apps.telemetry.repositories.tech_regime import TechRegimeRepository
 from apps.wells.repositories import WellRepository
 from apps.wells.repositories.category_geo import (
     WellCategoryRepository,
