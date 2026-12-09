@@ -37,12 +37,17 @@ from apps.repairs.dto.internal.repositories.kpi import (
 from apps.repairs.models.analytics import AI_STATUS_COMPLETED
 from apps.repairs.services.error_screens import list_repair_error_screens
 from apps.repairs.services.lift_type import RepairLiftTypes
+from apps.repairs.services.spo_plan_check import (
+    SpoLogActivity,
+    plan_spo_works,
+    spo_log_activity,
+    spo_plan_verdict,
+)
 from core import get_logger
 from core.settings import get_settings
 from shared.database.s3.storage import FileNotExistError
 
 from .por_confirmation_processor import PORConfirmationInput
-from .spo_analysis_processor import SPOAnalysisInput
 
 if TYPE_CHECKING:
     from apps.files.repositories.file import FileRepository
@@ -56,6 +61,7 @@ if TYPE_CHECKING:
     from apps.repairs.repositories.reports import RepairSummaryRepository
     from apps.telemetry.repositories.tech_regime import TechRegimeRepository
     from apps.telemetry.repositories.telemetry import TelemetryRepository
+    from apps.wells.repositories.spo import SPORepository
     from apps.wells.repositories.spo_event import SPOEventRepository
     from apps.wells.repositories.well import WellRepository
     from shared.database.s3.storage import AiobotoFileStorage
@@ -65,11 +71,13 @@ if TYPE_CHECKING:
     from shared.integrations.cm.repositories.brigades import CMBrigadeRepository
 
     from .por_confirmation_processor import PORConfirmationProcessor
-    from .spo_analysis_processor import SPOAnalysisProcessor
 
 logger = get_logger(__name__)
 settings = get_settings()
 
+# Версия правила «СПО соответствует плану»; при смене формулировок или порогов
+# поднять — готовые вердикты пересчитаются.
+_SPO_PLAN_VERSION = "plan-v1"
 _TECH_REGIME_UNIT = "м3/сут"
 # Окно после окончания ремонта, за которое считается «выход на тех. режим»: медиана
 # замеров за месяц не боится отдельных нулей (остановов), но привязана к ремонту
@@ -85,6 +93,7 @@ class RepairKPICalculator:
     summary_repo: RepairSummaryRepository
     doc_repo: RepairDocRepository
     analytics_spo_repo: RepairAnalyticsSPORepository
+    spo_repo: SPORepository
     spo_event_repo: SPOEventRepository
     file_repo: FileRepository
     storage: AiobotoFileStorage
@@ -95,7 +104,6 @@ class RepairKPICalculator:
     cm_brigade_repo: CMBrigadeRepository
     cm_brigade_error_screen_repo: CMBrigadeErrorScreenRepository
     por_processor: PORConfirmationProcessor
-    spo_analysis_processor: SPOAnalysisProcessor
 
     async def compute_and_store(  # noqa: PLR0913
         self,
@@ -121,6 +129,8 @@ class RepairKPICalculator:
         prev = existing.metrics if existing and existing.metrics else {}
 
         report_items = await self._report_items(repair, well_id)
+        doc = await self.doc_repo.get_by_repair_id(repair.id)
+        por_file_id = doc.por_file_id if doc else None
 
         metrics = {
             "tech_regime": await self._tech_regime(repair),
@@ -133,8 +143,8 @@ class RepairKPICalculator:
             "spo_analysis": await self._spo_analysis(
                 analytics_id,
                 repair,
-                report_items,
                 prev.get("spo_analysis"),
+                por_file_id=por_file_id,
                 closed=spo_closed,
                 revision=spo_revision,
             ),
@@ -298,39 +308,52 @@ class RepairKPICalculator:
         self,
         analytics_id: int,
         repair: Repair,
-        report_items: list[str],
         prev: dict | None,
         *,
+        por_file_id: int | None,
         closed: bool = True,
         revision: int | None = None,
     ) -> dict[str, Any]:
+        """Соответствие СПО плану: по плану замена ГНО — было ли СПО в логе."""
         link = await self.analytics_spo_repo.get_by_analytics_id(analytics_id)
         spo_id = link.spo_id if link else None
-        version = self.spo_analysis_processor.prompt_version
-        if spo_id is None:
-            return self._empty_block("СПО не привязано к ремонту.", version=version)
-        if not closed:
+        if spo_id is not None and not closed:
             return self._empty_block(
                 "Замер СПО ещё пишется — разбор после его закрытия.",
-                version=version,
+                version=_SPO_PLAN_VERSION,
             )
-        source = f"{spo_id}:{revision}" if revision is not None else spo_id
-        reused = self._reuse(prev, version=version, source=source)
+        source = f"{spo_id}:{revision}:{por_file_id}"
+        reused = self._reuse(prev, version=_SPO_PLAN_VERSION, source=source)
         if reused is not None:
             return reused
 
-        rows = await self.spo_event_repo.list_by_spo_id(spo_id)
-        events = [f"{r.time_text or ''} {r.text}".strip() for r in rows]
-        if not events:
-            return self._empty_block("События СПО отсутствуют.", version=version)
-        result = await self.spo_analysis_processor.process(
-            SPOAnalysisInput(
-                repair_id=repair.id,
-                spo_events=events,
-                report_items=report_items,
-            ),
+        plan_texts = [repair.work_plan, repair.work_list]
+        # ПОР читается, только если плана ремонта в ABAI для вывода мало.
+        if not plan_spo_works(plan_texts):
+            plan_texts.append(await self._por_text(por_file_id))
+        activity = await self._spo_log_activity(spo_id) if spo_id is not None else None
+        verdict = spo_plan_verdict(
+            plan_texts=plan_texts,
+            spo_linked=spo_id is not None,
+            activity=activity,
         )
-        return self._deviation_block(result, version=version, source=source)
+        return {
+            "deviation_pct": verdict.deviation_pct,
+            "verdict": verdict.verdict,
+            "_version": _SPO_PLAN_VERSION,
+            "_source": source,
+        }
+
+    async def _spo_log_activity(self, spo_id: int) -> SpoLogActivity | None:
+        spo = await self.spo_repo.get_by_id(spo_id)
+        if spo is None or spo.chart_file_id is None:
+            return None
+        file_row = await self.file_repo.get_by_id(spo.chart_file_id)
+        s3_key = file_row.file if file_row is not None else None
+        payload = await self._download_bytes(s3_key) if s3_key else None
+        if payload is None:
+            return None
+        return spo_log_activity(payload.decode("utf-8", errors="replace"))
 
     # --- KPI динамограмм -----------------------------------------------------
 
