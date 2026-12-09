@@ -1,6 +1,6 @@
 """Ответы расчёта МРП: по скважине и по методике КМГ."""
 
-from datetime import datetime
+from datetime import date, datetime
 from typing import Literal
 
 from pydantic import BaseModel
@@ -32,6 +32,25 @@ class RepairMrpDTO(BaseModel):
     merged_with_adjacent: bool
 
 
+class WellKmgDTO(BaseModel):
+    """МРП скважины по форме КМГ (ИСУ KMG-F-2429.1-10) за скользящий год.
+
+    МРП с ГТМ = время работы ÷ число ремонтов; МРП без ГТМ = время работы ÷
+    число отказов (ремонты минус ГТМ и «по технической причине»).
+    """
+
+    window_start: date
+    window_end: date
+    months: int
+    work_days: float
+    repairs: int
+    gtm: int
+    tech_reason: int
+    failures: int
+    mrp_with_gtm: float | None
+    mrp_without_gtm: float | None
+
+
 class WellMrpDTO(BaseModel):
     well_id: int
     well_name: str
@@ -44,3 +63,5 @@ class WellMrpDTO(BaseModel):
     # Готовая интерпретация (считает код, не модель)
     interpretation: str
     repairs: list[RepairMrpDTO]
+    # По форме КМГ за скользящий год; None — расчёт не запрашивался
+    kmg: WellKmgDTO | None = None

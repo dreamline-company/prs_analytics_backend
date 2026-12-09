@@ -272,6 +272,7 @@ class ListBrigadesByNGDUIdUseCase:
             all_cm_ids,
             start_time=overall_start,
             end_time=overall_end,
+            processed_only=True,
         )
         result: dict[int, list] = defaultdict(list)
         for screen in screens:

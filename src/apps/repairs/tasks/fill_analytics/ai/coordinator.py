@@ -56,6 +56,12 @@ logger = get_logger(__name__)
 SPO_AI_RETRY_AFTER = timedelta(hours=6)
 
 
+def _ai_outcome(row: RepairDynamogramAIResult) -> tuple[str, str | None, str | None]:
+    """Исход разбора динамограммы для отпечатка: статус, версия промпта, время."""
+    processed = row.processed_at.isoformat() if row.processed_at else None
+    return row.status, row.prompt_version, processed
+
+
 @dataclass(slots=True)
 class AICoordinator:
     """Runs the three processors and stores results."""
@@ -189,6 +195,14 @@ class AICoordinator:
             violations=[(v.timestamp, v.description) for v in violations],
             spo_ai_outcomes={
                 r.spo_id: (r.status, r.prompt_version) for r in spo_results
+            },
+            dynamogram_ai={
+                side: _ai_outcome(row)
+                for side, row in (
+                    ("before", dynamogram_before),
+                    ("after", dynamogram_after),
+                )
+                if row is not None
             },
         )
         # Вердикт актуален, только если и промпт, и набор входов те же: данные

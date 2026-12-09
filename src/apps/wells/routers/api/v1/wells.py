@@ -14,7 +14,9 @@ from apps.org.repositories.brigade import UniqueBrigadeRepository
 from apps.org.repositories.oil_field import OilFieldRepository
 from apps.org.repositories.org import OrgRepository
 from apps.repairs.repositories.ai_results import RepairDynamogramAIResultRepository
+from apps.repairs.repositories.analytics import RepairAnalyticsRepository
 from apps.repairs.repositories.brigade import RepairBrigadeRepository
+from apps.repairs.repositories.kpi import RepairKPIRepository
 from apps.repairs.repositories.repair import RepairRepository
 from apps.repairs.services import CurrentRepairService
 from apps.repairs.services.mrp_inputs import MrpInputsService
@@ -164,6 +166,8 @@ async def get_wells_matrix(
             category_repository=WellCategoryRepository(session=app_session),
             geo_repository=WellGeoRepository(session=app_session),
         ),
+        analytics_repository=RepairAnalyticsRepository(session=app_session),
+        kpi_repository=RepairKPIRepository(session=app_session),
     )
     matrix = await use_case.execute(GetWellsMatrixQuery(ngdu_id=ngdu_id))
     return WellsMatrixResponseDTO(data=matrix)

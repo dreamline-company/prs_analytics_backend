@@ -1,7 +1,7 @@
 from collections.abc import Collection, Sequence
 from datetime import datetime
 
-from sqlalchemy import func, update
+from sqlalchemy import func, select, update
 from sqlalchemy.dialects.postgresql import insert as pg_insert
 
 from apps.gps.dto.internal.repositories.gps import (
@@ -74,6 +74,24 @@ class GpsUnitRepository(
             ),
         )
 
+    async def list_lifts_by_plates(
+        self,
+        plates: Collection[str],
+    ) -> Sequence[GpsUnit]:
+        """Подъёмники с одним из канонических номеров (``plate_normalized``)."""
+        if not plates:
+            return ()
+        return await self.get_list(
+            QuerySpec(
+                filters=(
+                    GpsUnit.is_lift.is_(True),
+                    GpsUnit.removed_at.is_(None),
+                    GpsUnit.plate_normalized.in_(list(plates)),
+                ),
+                order_by=(GpsUnit.id,),
+            ),
+        )
+
     async def list_by_argus_ids(self, argus_ids: Collection[int]) -> Sequence[GpsUnit]:
         if not argus_ids:
             return []
@@ -136,3 +154,22 @@ class GpsMessageRepository(
             result = await self.session.execute(stmt)
             inserted += len(result.all())
         return inserted
+
+    async def list_last_positions(
+        self,
+        unit_ids: Collection[int],
+        *,
+        since: datetime,
+    ) -> Sequence[GpsMessage]:
+        """Последняя точка каждой машины не раньше ``since`` (машина без точек
+        в окне в ответ не попадает)."""
+        if not unit_ids:
+            return ()
+        stmt = (
+            select(GpsMessage)
+            .where(GpsMessage.unit_id.in_(list(unit_ids)), GpsMessage.time >= since)
+            .distinct(GpsMessage.unit_id)
+            .order_by(GpsMessage.unit_id, GpsMessage.time.desc())
+        )
+        result = await self.session.execute(stmt)
+        return result.scalars().all()

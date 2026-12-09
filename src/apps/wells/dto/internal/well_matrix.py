@@ -1,3 +1,5 @@
+from datetime import datetime
+
 from pydantic import BaseModel
 
 from apps.org.dto.internal.brigade import BrigadeDangerDTO, BrigadeShortDTO
@@ -16,6 +18,16 @@ class WellLegendDTO(BaseModel):
     dangers: list[BrigadeDangerDTO] = []
 
 
+class RegimeMissDTO(BaseModel):
+    """Скважина после ремонта не вышла на техрежим: факт ниже плана."""
+
+    repair_id: int
+    ended_at: datetime
+    plan: float | None = None
+    current: float | None = None
+    deviation_pct: float
+
+
 class WellMatrixItemDTO(BaseModel):
     id: int
     name: str
@@ -24,3 +36,5 @@ class WellMatrixItemDTO(BaseModel):
     is_frequent_repair: bool = False
     status: str | None = None
     legend: WellLegendDTO | None = None
+    # Не вышла на техрежим после недавно завершённого ремонта — второй признак «Откл»
+    regime_miss: RegimeMissDTO | None = None

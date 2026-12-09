@@ -1,3 +1,5 @@
+from collections.abc import Sequence
+
 from apps.repairs.dto.internal.repositories.kpi import (
     CreateRepairKPIDTO,
     UpdateRepairKPIDTO,
@@ -24,4 +26,14 @@ class RepairKPIRepository(
         return await self.update(
             data=data,
             filters=(RepairKPI.analytics_id == analytics_id,),
+        )
+
+    async def list_by_analytics_ids(
+        self,
+        analytics_ids: Sequence[int],
+    ) -> Sequence[RepairKPI]:
+        if not analytics_ids:
+            return ()
+        return await self.get_list(
+            QuerySpec(filters=(RepairKPI.analytics_id.in_(list(analytics_ids)),)),
         )
