@@ -42,6 +42,8 @@ def overall_fingerprint(
     end_time: datetime | None,
     violations: Sequence[tuple[str, str]],
     spo_ai_outcomes: Mapping[int, tuple[str, str | None]],
+    dynamogram_ai: Mapping[str, tuple[str | None, str | None, str | None]]
+    | None = None,
 ) -> str:
     """Отпечаток входов общего вердикта: базовый + то, что тоже идёт в промпт.
 
@@ -50,7 +52,10 @@ def overall_fingerprint(
         ремонту после закрытия должен пересчитаться;
       * нарушений бригады из CM — модель обязана назвать их число;
       * исхода AI-разбора каждого СПО — упавший разбор исключается из входов,
-        и когда он позже удаётся, вердикт должен обновиться.
+        и когда он позже удаётся, вердикт должен обновиться;
+      * AI-разбора динамограмм до/после (статус, версия промпта, время): цифры
+        заполнения и КПД идут в вердикт, и после пересчёта динамограмм вердикт
+        со старыми цифрами расходился с карточками (было 45→85, стало 60→90).
     """
     payload = {
         "base": base,
@@ -60,6 +65,12 @@ def overall_fingerprint(
             (int(spo_id), list(outcome)) for spo_id, outcome in spo_ai_outcomes.items()
         ),
     }
+    # Ключ добавляется только когда он есть: отпечатки прежних вердиктов без
+    # динамограмм (ЭВН и т.п.) не меняются.
+    if dynamogram_ai:
+        payload["dynamogram_ai"] = {
+            side: list(outcome) for side, outcome in sorted(dynamogram_ai.items())
+        }
     encoded = json.dumps(payload, sort_keys=True, default=str).encode("utf-8")
     return hashlib.sha256(encoded).hexdigest()
 
