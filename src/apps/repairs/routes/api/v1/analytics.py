@@ -1,6 +1,7 @@
 from typing import Annotated
 
-from fastapi import APIRouter, Depends, Path
+import httpx
+from fastapi import APIRouter, Depends, Path, Response
 from sqlalchemy.ext.asyncio import AsyncSession
 
 from apps.files.repositories.file import FileRepository
@@ -29,6 +30,7 @@ from apps.repairs.repositories.kpi import RepairKPIRepository
 from apps.repairs.repositories.repair import RepairRepository
 from apps.repairs.repositories.reports import RepairSummaryRepository
 from apps.repairs.repositories.transport import RepairTransportRepository
+from apps.repairs.use_cases.get_error_screen_image import GetErrorScreenImageUseCase
 from apps.repairs.use_cases.get_repair_analytics_view import (
     GetRepairAnalyticsViewUseCase,
 )
@@ -135,3 +137,31 @@ async def get_repair_kpi(
     )
     kpi = await use_case.execute(GetRepairKPIQuery(repair_id=repair_id))
     return RepairKPIResponseDTO(data=kpi)
+
+
+@router.get(
+    "/error-screens/{screen_id}/image",
+    response_class=Response,
+    responses={200: {"content": {"image/*": {}}}},
+)
+async def get_error_screen_image(
+    cm_session: Annotated[AsyncSession, Depends(get_cm_session)],
+    screen_id: Annotated[int, Path(ge=1, description="Error screen ID")],
+) -> Response:
+    """Скриншот нарушения ТБ — файл отдаём сами, без ссылки на медиасервер CM."""
+    async with httpx.AsyncClient(
+        verify=settings.CM_MEDIA_VERIFY_SSL,
+        timeout=httpx.Timeout(20.0, connect=5.0),
+    ) as http_client:
+        image = await GetErrorScreenImageUseCase(
+            cm_brigade_error_screen_repository=CMBrigadeErrorScreenRepository(
+                session=cm_session,
+            ),
+            http_client=http_client,
+            media_base_url=settings.CM_MEDIA_FETCH_URL,
+        ).execute(screen_id)
+    return Response(
+        content=image.content,
+        media_type=image.media_type,
+        headers={"Cache-Control": "public, max-age=86400"},
+    )
