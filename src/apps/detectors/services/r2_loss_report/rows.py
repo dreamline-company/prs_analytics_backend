@@ -145,14 +145,21 @@ def repair_covers(
     *,
     day_end: datetime,
 ) -> bool:
-    """Эпизод — по ремонту: ремонт заведён около сигнала или позже, либо сигнал
-    пришёл в открытом ремонте (бригада запускает привод)."""
+    """Эпизод — по ремонту: ремонт заведён около сигнала или позже, сигнал
+    пришёл во время ремонта (бригада запускает привод; незакрытый в ABAI ремонт
+    идёт не дольше ``OPEN_REPAIR_MAX_DAYS``) или в первые часы после его
+    окончания (пуск после ремонта)."""
     gap = timedelta(hours=config.REPAIR_LOOKBACK_HOURS)
-    return any(
-        opened_at - gap <= span.start < day_end
-        or (span.start < opened_at and span.end is not None and span.end > opened_at)
-        for span in spans
-    )
+    startup = timedelta(hours=config.AFTER_REPAIR_HOURS)
+    open_max = timedelta(days=config.OPEN_REPAIR_MAX_DAYS)
+
+    def covers(span: RepairSpan) -> bool:
+        if opened_at - gap <= span.start < day_end:
+            return True
+        end = span.end or span.start + open_max
+        return span.start < opened_at < end + (startup if span.end else timedelta())
+
+    return any(covers(span) for span in spans)
 
 
 def eligible_episodes(

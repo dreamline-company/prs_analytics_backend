@@ -86,6 +86,7 @@
 | `detectors_verification` (+ `_history`) | итог проверки эпизода R2 | → `detectors_incident.id` |
 | `detectors_conclusion` (+ `_feedback`) | ИИ-заключения и оценки технологов | → `detectors_incident.id` |
 | `detectors_daily_sheet` (+ `_delivery`), `detectors_r2_loss_report` | ведомости, отчёт «Обрыв штанг», журнал рассылки | файл → `files_file.id` |
+| `detectors_tech_signals_report` | отчёт «Сигналы для технолога» на дату и НГДУ, судьба письма | `ngdu_id` → `org.id`; файл → `files_file.id` |
 
 ## Компенсация, уведомления, файлы, GPS
 

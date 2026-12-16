@@ -135,6 +135,31 @@ class GdisCurrentRepository(
             ),
         )
 
+    async def list_by_abai_well_ids_between(
+        self,
+        abai_well_ids: Sequence[int],
+        *,
+        date_from: date,
+        date_to: date,
+    ) -> Sequence[GdisCurrent]:
+        """Исследования скважин за [date_from, date_to] по возрастанию даты."""
+        if not abai_well_ids:
+            return ()
+        return await self.get_list(
+            QuerySpec(
+                filters=(
+                    GdisCurrent.abai_well_id.in_(abai_well_ids),
+                    GdisCurrent.meas_date >= date_from,
+                    GdisCurrent.meas_date <= date_to,
+                ),
+                order_by=(
+                    GdisCurrent.abai_well_id,
+                    GdisCurrent.meas_date,
+                    GdisCurrent.abai_id,
+                ),
+            ),
+        )
+
     async def list_abai_ids_since(self, since: date) -> list[int]:
         result = await self.session.execute(
             select(GdisCurrent.abai_id)
@@ -165,12 +190,18 @@ class GdisCurrentValueRepository(
     async def list_by_gdis_abai_ids(
         self,
         gdis_abai_ids: Sequence[int],
+        *,
+        metric_abai_ids: Sequence[int] | None = None,
     ) -> Sequence[GdisCurrentValue]:
+        """Значения исследований; ``metric_abai_ids`` — только этих метрик."""
         if not gdis_abai_ids:
             return ()
+        filters = [GdisCurrentValue.gdis_current_abai_id.in_(gdis_abai_ids)]
+        if metric_abai_ids is not None:
+            filters.append(GdisCurrentValue.metric_abai_id.in_(metric_abai_ids))
         return await self.get_list(
             QuerySpec(
-                filters=(GdisCurrentValue.gdis_current_abai_id.in_(gdis_abai_ids),),
+                filters=tuple(filters),
                 order_by=(GdisCurrentValue.abai_id,),
             ),
         )

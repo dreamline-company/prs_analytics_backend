@@ -117,6 +117,46 @@ def test_eligible_skips_false_alarms_repairs_and_old_episodes() -> None:
     }
 
 
+def test_eligible_skips_startup_after_repair() -> None:
+    repair_end = datetime(2026, 10, 20, 14, 0)
+    episodes = eligible_episodes(
+        [
+            # 3 часа после окончания ремонта — пуск, не в отчёт
+            incident(1, 10, repair_end + timedelta(hours=3)),
+            # 7 часов после — уже отказ, в отчёт
+            incident(2, 11, repair_end + timedelta(hours=7)),
+        ],
+        false_signal_ids=set(),
+        repairs={
+            10: [RepairSpan(datetime(2026, 10, 15, 9, 0), repair_end)],
+            11: [RepairSpan(datetime(2026, 10, 15, 9, 0), repair_end)],
+        },
+        day_end=DAY_END,
+    )
+
+    assert list(episodes) == [11]
+
+
+def test_eligible_skips_signal_in_open_repair_within_limit() -> None:
+    repair_start = datetime(2026, 10, 10, 9, 0)
+    episodes = eligible_episodes(
+        [
+            # ремонт не закрыт в ABAI, начат 2 сут назад — сигнал в ремонте
+            incident(1, 10, repair_start + timedelta(days=2)),
+            # висящий незакрытый ремонт 10-суточной давности — не мешает
+            incident(2, 11, repair_start + timedelta(days=10)),
+        ],
+        false_signal_ids=set(),
+        repairs={
+            10: [RepairSpan(repair_start, None)],
+            11: [RepairSpan(repair_start, None)],
+        },
+        day_end=DAY_END,
+    )
+
+    assert list(episodes) == [11]
+
+
 def test_chain_start_walks_back_while_no_normal_work_between() -> None:
     items = [
         incident(1, 10, datetime(2026, 9, 7, 3, 0)),
