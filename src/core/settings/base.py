@@ -63,6 +63,11 @@ class Settings(CoreSettings):
 
     # CM media
     CM_MEDIA_URL_HEADER: str = "http://188.127.32.80:8000/media"
+    # Откуда сервер сам забирает скриншоты нарушений (отдаёт их фронту через API).
+    # Порт 8000 принимает только https, сертификат внутренний — как у остальных
+    # внутренних источников, проверку не делаем.
+    CM_MEDIA_FETCH_URL: str = "https://188.127.32.80:8000/media"
+    CM_MEDIA_VERIFY_SSL: bool = False
 
     # WINCC
     ODBC_DRIVER: str = "ODBC Driver 18 for SQL Server"
