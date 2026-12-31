@@ -23,7 +23,7 @@ class UploadParsedSummariesResultDTO(BaseModel):
     )
     linked_brigades: int = Field(
         0,
-        description="Сколько связок «ремонт ↔ бригада» создано",
+        description="Сколько связок «ремонт ↔ бригада» создано или обновлено",
     )
 
 
