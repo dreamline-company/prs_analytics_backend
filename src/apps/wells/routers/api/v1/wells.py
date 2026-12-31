@@ -10,6 +10,8 @@ from apps.detectors.repositories import (
 )
 from apps.detectors.services import WellIncidentStatusService
 from apps.files.repositories.file import FileRepository
+from apps.gps.repositories.gps import GpsMessageRepository, GpsUnitRepository
+from apps.gps.use_cases.list_lift_locations import ListLiftLocationsUseCase
 from apps.org.repositories.brigade import UniqueBrigadeRepository
 from apps.org.repositories.oil_field import OilFieldRepository
 from apps.org.repositories.org import OrgRepository
@@ -18,6 +20,7 @@ from apps.repairs.repositories.analytics import RepairAnalyticsRepository
 from apps.repairs.repositories.brigade import RepairBrigadeRepository
 from apps.repairs.repositories.kpi import RepairKPIRepository
 from apps.repairs.repositories.repair import RepairRepository
+from apps.repairs.repositories.reports import RepairSummaryRepository
 from apps.repairs.services import CurrentRepairService
 from apps.repairs.services.mrp_inputs import MrpInputsService
 from apps.telemetry.repositories.sdmo import (
@@ -143,13 +146,14 @@ async def get_wells_matrix(
         Query(ge=1, description="Local Org.id of the NGDU to filter wells by"),
     ],
 ) -> WellsMatrixResponseDTO:
+    ngdu_wells_service = NGDUWellsService(
+        org_repository=OrgRepository(session=app_session),
+        well_repository=WellRepository(session=app_session),
+        well_org_repository=WellOrgRepository(session=app_session),
+        oil_field_repository=OilFieldRepository(session=app_session),
+    )
     use_case = GetWellsMatrixUseCase(
-        ngdu_wells_service=NGDUWellsService(
-            org_repository=OrgRepository(session=app_session),
-            well_repository=WellRepository(session=app_session),
-            well_org_repository=WellOrgRepository(session=app_session),
-            oil_field_repository=OilFieldRepository(session=app_session),
-        ),
+        ngdu_wells_service=ngdu_wells_service,
         repair_repository=RepairRepository(session=app_session),
         repair_brigade_repository=RepairBrigadeRepository(session=app_session),
         unique_brigade_repository=UniqueBrigadeRepository(session=app_session),
@@ -168,6 +172,14 @@ async def get_wells_matrix(
         ),
         analytics_repository=RepairAnalyticsRepository(session=app_session),
         kpi_repository=RepairKPIRepository(session=app_session),
+        lift_locations=ListLiftLocationsUseCase(
+            ngdu_wells_service=ngdu_wells_service,
+            well_coord_repository=WellCoordRepository(session=app_session),
+            summary_repository=RepairSummaryRepository(session=app_session),
+            repair_repository=RepairRepository(session=app_session),
+            gps_unit_repository=GpsUnitRepository(session=app_session),
+            gps_message_repository=GpsMessageRepository(session=app_session),
+        ),
     )
     matrix = await use_case.execute(GetWellsMatrixQuery(ngdu_id=ngdu_id))
     return WellsMatrixResponseDTO(data=matrix)

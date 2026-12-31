@@ -15,6 +15,8 @@ WELL_STATUS_PRS = "ПРС"
 class WellLegendDTO(BaseModel):
     repair: RepairDTO
     brigade: BrigadeShortDTO | None = None
+    # Откуда бригада: «summary» — сводка ПРС, «gps» — подъёмник у скважины.
+    brigade_source: str | None = None
     dangers: list[BrigadeDangerDTO] = []
 
 
