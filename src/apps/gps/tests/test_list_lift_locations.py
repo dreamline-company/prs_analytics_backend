@@ -113,5 +113,16 @@ def test_only_the_latest_summary_of_brigade_gives_plates() -> None:
     assert "111AA06" not in units.asked
 
 
+def test_moved_vehicle_belongs_to_the_brigade_with_the_fresher_summary() -> None:
+    rows = [
+        _summary(4, "730AU", TODAY - timedelta(days=2)),
+        _summary(9, "730AU", TODAY - timedelta(days=1)),
+    ]
+
+    result = asyncio.run(_use_case(rows, _Units()).execute(3))
+
+    assert [item.brigade_number for item in result] == [9]
+
+
 def test_no_summaries_no_locations() -> None:
     assert asyncio.run(_use_case([], _Units()).execute(3)) == []
