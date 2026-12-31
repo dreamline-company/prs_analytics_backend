@@ -45,6 +45,28 @@ class RepairSummaryRepository(
             ),
         )
 
+    async def latest_brigade_numbers(self, repair_ids: Sequence[int]) -> dict[int, int]:
+        """Ремонт → номер бригады из его последней сводки (сутки, затем смена).
+
+        Сводки без номера бригады (0) не в счёт.
+        """
+        if not repair_ids:
+            return {}
+        result = await self.session.execute(
+            select(RepairSummary.repair_id, RepairSummary.brigade_number)
+            .where(
+                RepairSummary.repair_id.in_(repair_ids),
+                RepairSummary.brigade_number > 0,
+            )
+            .distinct(RepairSummary.repair_id)
+            .order_by(
+                RepairSummary.repair_id,
+                RepairSummary.date.desc(),
+                RepairSummary.shift_type_number.desc(),
+            ),
+        )
+        return {row[0]: row[1] for row in result.all()}
+
     async def list_cars_since(self, since: date) -> list[str]:
         """Поле «машина» сводок с даты ``since`` — как записано в сводке."""
         result = await self.session.execute(

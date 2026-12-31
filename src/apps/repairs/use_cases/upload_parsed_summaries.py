@@ -21,7 +21,10 @@ from starlette import status
 from apps.org.models.brigade import UniqueBrigade
 from apps.org.repositories import UniqueBrigadeRepository
 from apps.org.use_cases.get_ngdu_for_well import GetNGDUForWellUseCase
-from apps.repairs.dto.internal.repositories.brigade import CreateRepairBrigadeDTO
+from apps.repairs.dto.internal.repositories.brigade import (
+    CreateRepairBrigadeDTO,
+    UpdateRepairBrigadeDTO,
+)
 from apps.repairs.dto.internal.repositories.reports import CreateRepairSummaryDTO
 from apps.repairs.dto.internal.summary import UploadParsedSummariesResultDTO
 from apps.repairs.dto.requests.summaries import (
@@ -272,25 +275,25 @@ class UploadParsedSummariesUseCase:
         wells_by_name: dict[str, Well],
         repairs_by_well: dict[int, list[Repair]],
     ) -> int:
-        """Привязать бригаду к ремонту, покрывающему сутки сводки.
+        """Привязать к ремонту бригаду из его последней сводки.
+
+        Бригады на ремонте сменяются, а первая сводка бывает лишь о начале
+        переезда на скважину, поэтому связка следует за свежей сводкой.
+        Последняя сводка берётся из БД, а не из батча: повторная загрузка
+        старого файла не должна вернуть прежнюю бригаду.
 
         Бригада ищется в НГДУ скважины: «Бригада №3» есть в каждом НГДУ.
-        Данные тянутся батчевыми запросами (существующие связки, бригады;
-        ремонты уже загружены) — на батче в тысячи сводок построчный поиск
-        давал N+1.
+        Данные тянутся батчевыми запросами (сводки, связки, бригады; ремонты
+        уже загружены) — на батче в тысячи сводок построчный поиск давал N+1.
+        НГДУ ищется только для связок, которые меняются.
         """
         pairs = {
-            (wells_by_name[s.well_name].id, s.start_date, s.brigade_number)
+            (wells_by_name[s.well_name].id, s.start_date)
             for s in summaries
             if s.brigade_number > 0
         }
-        if not pairs:
-            return 0
-
-        wells_by_id = {well.id: well for well in wells_by_name.values()}
-        # repair_id -> (brigade_number, well_id)
-        matched: dict[int, tuple[int, int]] = {}
-        for well_id, summary_date, brigade_number in sorted(pairs):
+        well_id_by_repair: dict[int, int] = {}
+        for well_id, summary_date in sorted(pairs):
             repair = self._pick_repair(repairs_by_well.get(well_id, ()), summary_date)
             if repair is None:
                 logger.debug(
@@ -299,48 +302,63 @@ class UploadParsedSummariesUseCase:
                     summary_date,
                 )
                 continue
-            matched.setdefault(repair.id, (brigade_number, well_id))
-
-        if not matched:
+            well_id_by_repair[repair.id] = well_id
+        if not well_id_by_repair:
             return 0
 
-        already_linked = {
-            link.repair_id
+        repair_ids = list(well_id_by_repair)
+        numbers = await self.repair_summary_repository.latest_brigade_numbers(
+            repair_ids,
+        )
+        if not numbers:
+            return 0
+        links = {
+            link.repair_id: link
             for link in await self.repair_brigade_repository.list_by_repair_ids(
-                list(matched),
+                repair_ids,
             )
         }
-        pending = {
-            repair_id: value
-            for repair_id, value in matched.items()
-            if repair_id not in already_linked
+        brigades = await self._resolve_brigades(set(numbers.values()))
+        name_by_brigade_id = {
+            brigade.id: name for (name, _), brigade in brigades.items()
         }
-        if not pending:
-            return 0
 
+        wells_by_id = {well.id: well for well in wells_by_name.values()}
         ngdu_by_well: dict[int, int | None] = {}
-        for _, well_id in pending.values():
+        changed = 0
+        for repair_id, number in numbers.items():
+            name = f"Бригада №{number}"
+            link = links.get(repair_id)
+            if link is not None and name_by_brigade_id.get(link.brigade_id) == name:
+                continue
+
+            well_id = well_id_by_repair[repair_id]
             if well_id not in ngdu_by_well:
                 ngdu = await self.get_ngdu_for_well.execute(
                     wells_by_id[well_id].abai_id,
                 )
                 ngdu_by_well[well_id] = ngdu.id if ngdu is not None else None
-        brigades = await self._resolve_brigades(
-            {number for number, _ in pending.values()},
-        )
-
-        created = 0
-        for repair_id, (brigade_number, well_id) in pending.items():
-            brigade = brigades.get(
-                (f"Бригада №{brigade_number}", ngdu_by_well[well_id]),
-            )
+            brigade = brigades.get((name, ngdu_by_well[well_id]))
             if brigade is None:
                 continue
-            await self.repair_brigade_repository.create(
-                CreateRepairBrigadeDTO(repair_id=repair_id, brigade_id=brigade.id),
-            )
-            created += 1
-        return created
+
+            if link is None:
+                await self.repair_brigade_repository.create(
+                    CreateRepairBrigadeDTO(repair_id=repair_id, brigade_id=brigade.id),
+                )
+            else:
+                logger.info(
+                    "Repair id=%s: brigade_id %s -> %s by the latest summary.",
+                    repair_id,
+                    link.brigade_id,
+                    brigade.id,
+                )
+                await self.repair_brigade_repository.update_by_id(
+                    link.id,
+                    UpdateRepairBrigadeDTO(brigade_id=brigade.id),
+                )
+            changed += 1
+        return changed
 
     async def _resolve_brigades(
         self,

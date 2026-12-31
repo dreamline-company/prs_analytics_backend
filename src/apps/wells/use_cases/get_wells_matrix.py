@@ -10,6 +10,8 @@ Resolution chain:
      found — the confirmed (``is_processed``) danger-zone violation screens
      accumulated during that repair's interval. A brigade linked to several
      active repairs gives each screen to one of them, not to all.
+  4. A repair with no brigade in summaries takes the brigade whose lift stands
+     at the well by GPS. Violation screens are not attributed to such a brigade.
 """
 
 from __future__ import annotations
@@ -18,6 +20,7 @@ from collections import defaultdict
 from datetime import datetime, timedelta
 from typing import TYPE_CHECKING
 
+from apps.gps.services.locator import LiftState
 from apps.kpi.use_cases.get_mrp_summary import default_end_month
 from apps.org.dto.internal.brigade import BrigadeDangerDTO, BrigadeShortDTO
 from apps.org.services.cm_brigades import match_cm_brigades
@@ -38,6 +41,7 @@ from apps.wells.services.well_status import WellStatusService
 from core.settings import get_settings
 
 if TYPE_CHECKING:
+    from apps.gps.use_cases.list_lift_locations import ListLiftLocationsUseCase
     from apps.org.models.brigade import UniqueBrigade
     from apps.org.repositories.brigade import UniqueBrigadeRepository
     from apps.repairs.models.repair import Repair
@@ -57,6 +61,9 @@ if TYPE_CHECKING:
     from shared.integrations.cm.repositories.brigades import CMBrigadeRepository
 
 DANGER_TYPE_VIOLATION = "violation"
+# Откуда известна бригада на ремонте: из сводки ПРС или по точке подъёмника.
+BRIGADE_FROM_SUMMARY = "summary"
+BRIGADE_FROM_GPS = "gps"
 
 
 class GetWellsMatrixUseCase:
@@ -73,6 +80,7 @@ class GetWellsMatrixUseCase:
         mrp_inputs_service: MrpInputsService,
         analytics_repository: RepairAnalyticsRepository | None = None,
         kpi_repository: RepairKPIRepository | None = None,
+        lift_locations: ListLiftLocationsUseCase | None = None,
     ) -> None:
         self.ngdu_wells_service = ngdu_wells_service
         self.well_status_service = WellStatusService(spo_repository)
@@ -80,6 +88,7 @@ class GetWellsMatrixUseCase:
         self.mrp_inputs_service = mrp_inputs_service
         self.analytics_repository = analytics_repository
         self.kpi_repository = kpi_repository
+        self.lift_locations = lift_locations
         self.repair_brigade_repository = repair_brigade_repository
         self.unique_brigade_repository = unique_brigade_repository
         self.cm_brigade_repository = cm_brigade_repository
@@ -110,6 +119,13 @@ class GetWellsMatrixUseCase:
             brigade_by_repair_id,
             active_repair_by_abai_well,
         )
+        # После нарушений: по догадке GPS их бригаде не приписываем.
+        gps_brigade_by_repair_id = await self._gps_brigade_by_repair_id(
+            query.ngdu_id,
+            wells,
+            active_repair_by_abai_well,
+            brigade_by_repair_id,
+        )
         frequent_repair_abai_well_ids = await self._frequent_repair_abai_well_ids(wells)
         regime_miss_by_abai_well = await self._regime_miss_by_abai_well(
             [w for w in wells if w.abai_id not in active_repair_by_abai_well],
@@ -127,6 +143,7 @@ class GetWellsMatrixUseCase:
                 well=w,
                 active_repair=active_repair_by_abai_well.get(w.abai_id),
                 brigade_by_repair_id=brigade_by_repair_id,
+                gps_brigade_by_repair_id=gps_brigade_by_repair_id,
                 dangers_by_repair_id=dangers_by_repair_id,
                 is_frequent_repair=w.abai_id in frequent_repair_abai_well_ids,
                 regime_miss=regime_miss_by_abai_well.get(w.abai_id),
@@ -213,6 +230,7 @@ class GetWellsMatrixUseCase:
         well: Well,
         active_repair: Repair | None,
         brigade_by_repair_id: dict[int, UniqueBrigade],
+        gps_brigade_by_repair_id: dict[int, UniqueBrigade],
         dangers_by_repair_id: dict[int, list[BrigadeErrorScreen]],
         is_frequent_repair: bool,
         regime_miss: RegimeMissDTO | None,
@@ -232,6 +250,10 @@ class GetWellsMatrixUseCase:
                 regime_miss=regime_miss,
             )
         brigade = brigade_by_repair_id.get(active_repair.id)
+        brigade_source = BRIGADE_FROM_SUMMARY if brigade is not None else None
+        if brigade is None:
+            brigade = gps_brigade_by_repair_id.get(active_repair.id)
+            brigade_source = BRIGADE_FROM_GPS if brigade is not None else None
         brigade_dto = (
             BrigadeShortDTO.model_validate(brigade) if brigade is not None else None
         )
@@ -254,6 +276,7 @@ class GetWellsMatrixUseCase:
             legend=WellLegendDTO(
                 repair=RepairDTO.model_validate(active_repair),
                 brigade=brigade_dto,
+                brigade_source=brigade_source,
                 dangers=dangers,
             ),
         )
@@ -279,6 +302,48 @@ class GetWellsMatrixUseCase:
                 if link.brigade_id == bid:
                     result[link.repair_id] = brigade
         return result
+
+    async def _gps_brigade_by_repair_id(
+        self,
+        ngdu_id: int,
+        wells: list[Well],
+        active_repair_by_abai_well: dict[int, Repair],
+        brigade_by_repair_id: dict[int, UniqueBrigade],
+    ) -> dict[int, UniqueBrigade]:
+        """Бригады по GPS для идущих ремонтов без бригады в сводках.
+
+        Подъёмник стоит у скважины — значит, бригада на ней. Если у скважины
+        подъёмники разных бригад, не угадываем.
+        """
+        repair_id_by_well_id = {
+            w.id: repair.id
+            for w in wells
+            if (repair := active_repair_by_abai_well.get(w.abai_id)) is not None
+            and repair.id not in brigade_by_repair_id
+        }
+        if not repair_id_by_well_id or self.lift_locations is None:
+            return {}
+
+        numbers_by_well_id: dict[int, set[int]] = defaultdict(set)
+        for lift in await self.lift_locations.execute(ngdu_id):
+            if lift.state == LiftState.ON_WELL and lift.well is not None:
+                numbers_by_well_id[lift.well.id].add(lift.brigade_number)
+
+        number_by_repair_id = {
+            repair_id: next(iter(numbers))
+            for well_id, repair_id in repair_id_by_well_id.items()
+            if len(numbers := numbers_by_well_id.get(well_id, set())) == 1
+        }
+        if not number_by_repair_id:
+            return {}
+
+        brigades = await self.unique_brigade_repository.list_by_ngdu_id(ngdu_id)
+        brigade_by_name = {b.name: b for b in brigades}
+        return {
+            repair_id: brigade
+            for repair_id, number in number_by_repair_id.items()
+            if (brigade := brigade_by_name.get(f"Бригада №{number}")) is not None
+        }
 
     async def _load_dangers_by_repair_id(
         self,

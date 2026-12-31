@@ -45,6 +45,11 @@ class _Links:
         self.created[dto.repair_id] = dto.brigade_id
 
 
+class _LatestNumbers:
+    async def latest_brigade_numbers(self, repair_ids: list[int]) -> dict[int, int]:
+        return dict.fromkeys(repair_ids, 13)
+
+
 class _Brigades:
     async def list_by_names(self, names: list[str]) -> list:
         return [b for b in BRIGADES if b.name in names]
@@ -60,7 +65,7 @@ def test_brigade_is_taken_from_well_ngdu() -> None:
     use_case = UploadParsedSummariesUseCase(
         session=None,  # type: ignore[arg-type]
         well_repository=None,  # type: ignore[arg-type]
-        repair_summary_repository=None,  # type: ignore[arg-type]
+        repair_summary_repository=_LatestNumbers(),  # type: ignore[arg-type]
         repair_repository=None,  # type: ignore[arg-type]
         repair_brigade_repository=links,  # type: ignore[arg-type]
         unique_brigade_repository=_Brigades(),  # type: ignore[arg-type]

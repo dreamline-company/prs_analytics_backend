@@ -136,13 +136,25 @@ class ListLiftLocationsUseCase:
         for s in summaries:
             latest[s.brigade_number] = max(latest.get(s.brigade_number, s.date), s.date)
         plates: dict[int, set[str]] = defaultdict(set)
+        # Когда номер последний раз встречался в сводках, у любой бригады.
+        last_seen: dict[str, date] = {}
+        for s in summaries:
+            for vehicle in split_vehicles(s.car):
+                for plate in plate_candidates(vehicle):
+                    last_seen[plate] = max(last_seen.get(plate, s.date), s.date)
         for s in summaries:
             # Только самая свежая сводка бригады: прежние машины не в счёт.
             if s.date != latest[s.brigade_number]:
                 continue
             for vehicle in split_vehicles(s.car):
                 plates[s.brigade_number] |= plate_candidates(vehicle)
-        return {number: p for number, p in plates.items() if p}
+        # Сводка приходит с отставанием: машину уже передали другой бригаде, а у
+        # прежней она ещё в последней сводке. Номер — за тем, у кого он свежее.
+        result = {
+            number: {p for p in numbers if last_seen[p] == latest[number]}
+            for number, numbers in plates.items()
+        }
+        return {number: p for number, p in result.items() if p}
 
     async def _well_points(self, wells: list) -> list[WellPoint]:
         rows = await self.well_coord_repository.list_map_points(
